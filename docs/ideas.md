@@ -28,6 +28,10 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
 - A true skip for in-game scenes, where holding R2 speeds them up today
 - A fiend page: fiends by area, with what they drop and how to overkill them
 - A page for reaching 100% without an outside guide
+- **Warnings before you miss something for good**: items you can lose and points of no return, worded without spoilers
+- **Treasure chests and Al Bhed Primers**: which ones you have and which are left
+- **An encounter rate setting.** The game's settings file has an entry for it; not tried yet
+- **More about each enemy**: resistance to status effects, and what a bribe costs
 
 ## Final Fantasy X-2
 
