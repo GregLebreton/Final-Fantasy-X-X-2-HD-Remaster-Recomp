@@ -2,7 +2,7 @@
 
 Apart from the planned part, these are things that may come, in no fixed order. **They are not promised**, and nothing here
 is in the app unless it says so.
-Suggestions are welcome in the [issues](https://github.com/RetroWave64/ffx-recomp/issues).
+Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues).
 
 ## Planned
 

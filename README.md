@@ -27,7 +27,7 @@ This page is the home of the project: test versions now, the full release later.
    - `msvcr110.dll`, `msvcp110.dll`, `fmodex.dll`, `fmod_event.dll`, `iggy_w32.dll`
 
    For FFX-2: `FFX-2.exe`, `data/FFX2_Data.vbf`, `magicFiles/FFX-2` and the same five DLLs. You can bring one game or both.
-2. Install the APK from [Releases](https://github.com/RetroWave64/ffx-recomp/releases).
+2. Install the APK from [Releases](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases).
 3. Open **FFX/X-2 (builds on device)**, press the game and choose that folder.
 4. Press the game again, then **Build**. This is done once and takes about 4 to 8 minutes a game on a Thor. Keep the device plugged in, with room for air.
 
@@ -49,7 +49,7 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **Achievements** kept in the app. Sending them to Steam is optional and off by default.
 
 **Final Fantasy X-2: Last Mission isn't included.** It can be added if people want it, so open an
-[issue](https://github.com/RetroWave64/ffx-recomp/issues) if you do.
+[issue](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues) if you do.
 
 The full list, with what has and hasn't been checked, is in [docs/changes.md](docs/changes.md).
 
@@ -80,7 +80,7 @@ Those are not promised. The list is in [docs/ideas.md](docs/ideas.md), and sugge
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/RetroWave64/ffx-recomp/issues) with your device, the place in the game and the log.
+Open an [issue](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues) with your device, the place in the game and the log.
 Never attach files from the game or your copy of it.
 
 ## Building it yourself
