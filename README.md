@@ -1,4 +1,4 @@
-# ffx-recomp
+# Final Fantasy X/X-2 HD Remaster Recomp
 
 Final Fantasy X and X-2 HD Remaster (the PC version, from Steam or GOG) recompiled to native ARM64 code
 as an Android app, made for the two screens of the AYN Thor. The game plays on the top screen; the bottom
