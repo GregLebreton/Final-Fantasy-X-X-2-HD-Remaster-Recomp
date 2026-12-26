@@ -29,6 +29,8 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/ffx-recom
 
 ## Final Fantasy X-2
 
+- **Last Mission**, if people want it. It is not in the app today. It is part of `FFX-2.exe` and has its own start setting;
+  running it has not been tried
 - A special dressphere tracker, and where to find each dressphere
 - A Blue Bullet tracker and an Alchemist Mix calculator
 - Presets for equipment and dresspheres

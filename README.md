@@ -48,6 +48,9 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **A start screen** with your save cards, and options for resolution, textures, volume and what the bottom screen shows
 - **Achievements** kept in the app. Sending them to Steam is optional and off by default.
 
+**Final Fantasy X-2: Last Mission isn't included.** It can be added if people want it, so open an
+[issue](https://github.com/RetroWave64/ffx-recomp/issues) if you do.
+
 The full list, with what has and hasn't been checked, is in [docs/changes.md](docs/changes.md).
 
 ## What still needs testing
