@@ -10,6 +10,8 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
   Chapter 1 has written steps; the other chapters show how many scenes you have seen.
 - **The bottom screen follows your aim in FFX**, after the first release: when you choose a target in battle, it shows that
   enemy without a tap. Not started. [Notes](feasibility.md#ffx-rust-read-2026-12-26)
+- **Mod support**, for mods that replace game files, such as character models and textures. The aim is to use the same files
+  as on PC, from a `data/mods` folder. PC mods that change the game's program can't run here. Not started, no mod tried yet.
 
 ## Being looked at
 

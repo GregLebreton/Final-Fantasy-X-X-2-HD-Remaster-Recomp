@@ -74,6 +74,7 @@ Known problems:
 
 FFX-2's story tracker will be finished: steps for Chapters 2 to 5 and what each Episode Complete needs.
 In FFX battles, the bottom screen will follow the enemy you aim at.
+Mod support is planned too, for mods that replace game files, such as character models and textures.
 
 Ideas for later include an optional 60 fps mode, downloading your own copy from Steam inside the app, and New Game+ for FFX.
 Those are not promised. The list is in [docs/ideas.md](docs/ideas.md), and suggestions are welcome.
