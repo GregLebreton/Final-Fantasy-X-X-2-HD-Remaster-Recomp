@@ -33,6 +33,9 @@ This page is the home of the project: test versions now, the full release later.
 
 The full steps, controls and space needed are in [docs/testing.md](docs/testing.md).
 
+**Enemy HP not showing on the bottom screen?** In v0.1.0 it is hidden at first. On the start screen, open
+**Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the game again.
+
 Updates install over the old version and keep your saves. **Uninstalling deletes them.**
 
 ## What you get
