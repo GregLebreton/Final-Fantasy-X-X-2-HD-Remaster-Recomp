@@ -1,0 +1,4 @@
+main_rest 2 0 always-inline,function(sroa,early-cse<memssa>,simplifycfg,instcombine<no-verify-fixpoint>,simplifycfg,dse,adce)
+main_ent 2 0 always-inline,function(sroa,early-cse<memssa>,simplifycfg,instcombine<no-verify-fixpoint>,simplifycfg,dse,adce)
+main_tpl 2 0 always-inline,function(sroa,early-cse<memssa>,simplifycfg,instcombine<no-verify-fixpoint>,simplifycfg,dse,adce)
+* 2 1 default<O2>

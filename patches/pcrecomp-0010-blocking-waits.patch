@@ -1,0 +1,159 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 880e055..547cdca 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -466,5 +466,6 @@ int hle_handle_close(uint32_t h) {
+     void *obj = g_handle[i].obj;
+     g_handle[i].type = 0, g_handle[i].obj = NULL;
+     if (type > 0 && type < 32 && g_closer[type]) g_closer[type](obj);
++    hle_signal_any();                                 /* a wait on it ends (see hle_wait) */
+     return 1;
+ }
+diff --git a/runtime/win32hle/kernel32.c b/runtime/win32hle/kernel32.c
+index 6d59508..450fc30 100644
+--- a/runtime/win32hle/kernel32.c
++++ b/runtime/win32hle/kernel32.c
+@@ -332,12 +332,45 @@ static void k_GetStartupInfoA(void) { uint32_t si = A32(0); if (si) { memset(hle
+ #define CS_OWNER(cs) MEM32((cs) + 12)
+ static void k_InitializeCriticalSection(void) { uint32_t cs = A32(0); if (cs) memset(hle_ptr(cs), 0, 24), MEM32(cs + 4) = 0xFFFFFFFFu; RETV(1); }
+ static void k_DeleteCriticalSection(void) { RETV(1); }
++/* Waiting without polling. A thread that must wait (an object not signalled, a critical
++ * section another thread holds) notes the change count while it has the machine, gives the
++ * machine up and sleeps until something a waiter could want changes (hle_signal_any: an event
++ * set, a mutex, semaphore or critical section released, a thread ended, a handle closed) or
++ * its time is up. They used to poll every 50-200 us, each poll taking the machine back: with a
++ * dozen worker threads waiting for jobs (FFX), the one thread with work to do hardly got a
++ * turn. A wait still looks again after `cap` ms, for objects a hook answers (hle_wait_hook)
++ * and anything that changes without saying so. */
++static pthread_mutex_t g_sig_mx = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t  g_sig_cv = PTHREAD_COND_INITIALIZER;
++static volatile unsigned g_sig_gen;
++static volatile int g_sig_waiters;
++void hle_signal_any(void) {
++    __sync_synchronize();
++    if (!g_sig_waiters) { __sync_fetch_and_add(&g_sig_gen, 1); return; }
++    pthread_mutex_lock(&g_sig_mx);
++    g_sig_gen++;
++    pthread_cond_broadcast(&g_sig_cv);
++    pthread_mutex_unlock(&g_sig_mx);
++}
++static void wait_change(unsigned gen, uint32_t ms) {
++    struct timespec ts;
++    clock_gettime(CLOCK_REALTIME, &ts);
++    ts.tv_sec += ms / 1000;
++    ts.tv_nsec += (long)(ms % 1000) * 1000000L;
++    if (ts.tv_nsec >= 1000000000L) ts.tv_sec++, ts.tv_nsec -= 1000000000L;
++    pthread_mutex_lock(&g_sig_mx);
++    g_sig_waiters++;
++    while (g_sig_gen == gen)
++        if (pthread_cond_timedwait(&g_sig_cv, &g_sig_mx, &ts)) break;
++    g_sig_waiters--;
++    pthread_mutex_unlock(&g_sig_mx);
++}
+ void hle_enter_cs(uint32_t cs) {
+     uint32_t me = hle_thread_id();
+     while (CS_OWNER(cs) && CS_OWNER(cs) != me) {
++        unsigned gen = g_sig_gen;
+         hle_block_begin();
+-        sched_yield();
+-        usleep(50);
++        wait_change(gen, 5);
+         hle_block_end();
+     }
+     CS_OWNER(cs) = me;
+@@ -347,7 +380,7 @@ void hle_enter_cs(uint32_t cs) {
+ void hle_leave_cs(uint32_t cs) {
+     if (CS_OWNER(cs) != hle_thread_id() || !CS_REC(cs)) return;
+     MEM32(cs + 4)--;
+-    if (--CS_REC(cs) == 0) CS_OWNER(cs) = 0;
++    if (--CS_REC(cs) == 0) CS_OWNER(cs) = 0, hle_signal_any();
+ }
+ static void k_EnterCriticalSection(void) { hle_enter_cs(A32(0)); RETV(1); }
+ static void k_LeaveCriticalSection(void) { hle_leave_cs(A32(0)); RETV(1); }
+@@ -393,9 +426,9 @@ static void k_CreateEventA(void) {                       /* (sa, manual, initial
+     g_last_error = 0;
+     RET(h, 4);
+ }
+-void hle_set_event(uint32_t h) { hevent *e = (hevent *)hle_handle_obj(h, HLE_H_EVENT); if (e) e->signaled = 1; }
++void hle_set_event(uint32_t h) { hevent *e = (hevent *)hle_handle_obj(h, HLE_H_EVENT); if (e) e->signaled = 1, hle_signal_any(); }
+ static void k_OpenEventA(void) { uint32_t h = named_find(ASTR(2)); if (!h) g_last_error = 2; RET(h, 3); }
+-static void k_SetEvent(void)   { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 1; RET(e ? 1u : 0u, 1); }
++static void k_SetEvent(void)   { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 1, hle_signal_any(); RET(e ? 1u : 0u, 1); }
+ static void k_ResetEvent(void) { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 0; RET(e ? 1u : 0u, 1); }
+ static void k_PulseEvent(void) { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 0; RET(e ? 1u : 0u, 1); }
+ 
+@@ -419,7 +452,7 @@ static void k_OpenMutexA(void) {                         /* (access, inherit, na
+ static void k_ReleaseMutex(void) {
+     hmutex *m = (hmutex *)hle_handle_obj(A32(0), HLE_H_MUTEX);
+     if (!m || m->owner != hle_thread_id()) { g_last_error = 288u; RET(0, 1); }   /* ERROR_NOT_OWNER */
+-    if (--m->count == 0) m->owner = 0;
++    if (--m->count == 0) m->owner = 0, hle_signal_any();
+     RET(1, 1);
+ }
+ static void k_CreateSemaphoreA(void) {                   /* (sa, initial, max, name) */
+@@ -433,6 +466,7 @@ static void k_ReleaseSemaphore(void) {
+     if (A32(2)) MEM32(A32(2)) = (uint32_t)s->count;
+     s->count += (int32_t)A32(1);
+     if (s->count > s->max) s->count = s->max;
++    hle_signal_any();
+     RET(1, 3);
+ }
+ 
+@@ -475,6 +509,7 @@ static int try_take(uint32_t h) {
+ uint32_t hle_wait(int n, const uint32_t *h, int all, uint32_t timeout) {
+     uint32_t start = ticks_ms();
+     for (int first = 1;; first = 0) {
++        unsigned gen = g_sig_gen;                      /* before looking: a change after it wakes the wait */
+         if (all) {
+             int ready = 1;
+             for (int i = 0; i < n; i++) { int r = try_take(h[i]); if (r < 0) return WAIT_FAILED; if (!r) { ready = 0; break; } }
+@@ -486,11 +521,13 @@ uint32_t hle_wait(int n, const uint32_t *h, int all, uint32_t timeout) {
+                 if (r) return WAIT_OBJECT_0 + (uint32_t)i;
+             }
+         }
+-        if (timeout != INFINITE && ticks_ms() - start >= timeout) return WAIT_TIMEOUT;
++        uint32_t spent = ticks_ms() - start;
++        if (timeout != INFINITE && spent >= timeout) return WAIT_TIMEOUT;
++        if (timeout == 0) return WAIT_TIMEOUT;
++        uint32_t cap = hle_wait_hook ? 2 : 20, left = timeout == INFINITE ? cap : timeout - spent;
+         hle_block_begin();
+-        usleep(timeout == 0 ? 0 : 200);
++        wait_change(gen, left < cap ? left : cap);
+         hle_block_end();
+-        if (timeout == 0) return WAIT_TIMEOUT;
+     }
+ }
+ static void k_WaitForSingleObject(void) { uint32_t h = A32(0); RET(hle_wait(1, &h, 0, A32(1)), 2); }
+diff --git a/runtime/win32hle/kernel32_crt.c b/runtime/win32hle/kernel32_crt.c
+index b4b150c..3de2a04 100644
+--- a/runtime/win32hle/kernel32_crt.c
++++ b/runtime/win32hle/kernel32_crt.c
+@@ -42,6 +42,7 @@ static void *thread_trampoline(void *p) {
+     uint32_t args[1] = { a->param };
+     a->code = hle_call_guest(a->start, 1, args);
+     a->done = 1;
++    hle_signal_any();
+     return NULL;
+ }
+ static void k_CreateThread(void) {             /* (sa, stack, start, param, flags, &tid) */
+@@ -65,7 +66,7 @@ static void k_ResumeThread(void) {
+ /* ExitThread from lifted code: the machine is given up first (the thread
+  * will never hand it back), then the thread ends where it stands. */
+ static void k_ExitThread(void) {
+-    if (t_self) t_self->code = A32(0), t_self->done = 1;
++    if (t_self) t_self->code = A32(0), t_self->done = 1, hle_signal_any();
+     hle_block_begin();
+     pthread_exit(NULL);
+ }
+diff --git a/runtime/win32hle/win32hle.h b/runtime/win32hle/win32hle.h
+index bdb73d2..daa5bc5 100644
+--- a/runtime/win32hle/win32hle.h
++++ b/runtime/win32hle/win32hle.h
+@@ -272,6 +272,7 @@ uint32_t hle_ticks_ms(void);                       /* GetTickCount */
+ void *hle_alloc(uint32_t n);                       /* a zeroed heap block (HeapFree-able), in guest memory */
+ void  hle_free(void *p);
+ void  hle_enter_cs(uint32_t cs);                   /* a guest CRITICAL_SECTION */
++void  hle_signal_any(void);                        /* something a waiter may want changed: waits look again */
+ void  hle_leave_cs(uint32_t cs);
+ uint32_t hle_wait(int n, const uint32_t *handles, int all, uint32_t timeout_ms);  /* WaitForMultipleObjects */
+ extern int (*hle_wait_hook)(uint32_t h);           /* a host's own waitable: 1 ready, 0 not, -1 not mine */

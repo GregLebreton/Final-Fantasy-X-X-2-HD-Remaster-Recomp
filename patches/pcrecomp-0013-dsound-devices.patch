@@ -1,0 +1,68 @@
+diff --git a/runtime/win32hle/dsound.c b/runtime/win32hle/dsound.c
+index 2756cb5..6f69575 100644
+--- a/runtime/win32hle/dsound.c
++++ b/runtime/win32hle/dsound.c
+@@ -750,13 +750,47 @@ static void s_DirectSoundCreate(void) {                  /* (guid, &out, outer)
+     MEM32(A32(1)) = hle_com_new(g_vt_ds, 12);
+     RET(DS_OK, 3);
+ }
+-static void s_DirectSoundEnumerateA(void) {              /* (callback, context): the one device */
+-    static uint32_t desc, mod;                           /* the guest may keep them */
+-    if (!desc) desc = hle_guest_strdup("Primary Sound Driver"), mod = hle_guest_strdup("");
+-    uint32_t a[4] = { 0, desc, mod, A32(1) };
+-    if (A32(0)) hle_call_guest(A32(0), 4, a);
++/* Enumeration lists what Windows lists: "Primary Sound Driver" with no GUID, then the device
++ * itself with a GUID of its own (any GUID reaches the one device: DirectSoundCreate ignores it).
++ * FMOD Ex skips the GUID-less entry and, finding no device, failed to start (error 60). */
++static uint32_t dev_guid(void) {
++    static uint32_t g;
++    if (!g) {
++        static const uint8_t id[16] = { 0x7D, 0x1F, 0x5A, 0x3E, 0x2B, 0x61, 0x4C, 0x4E, 0x9A, 0x51, 0x48, 0x4C, 0x45, 0x44, 0x53, 0x31 };
++        g = hle_va(hle_alloc(16));
++        memcpy(hle_ptr(g), id, 16);
++    }
++    return g;
++}
++static void enumerate(uint32_t cb, uint32_t ctx, uint32_t prim, uint32_t dev, uint32_t mod) {
++    if (!cb) return;
++    uint32_t a[4] = { 0, prim, mod, ctx };
++    if (!hle_call_guest(cb, 4, a)) return;               /* FALSE: stop */
++    uint32_t b[4] = { dev_guid(), dev, mod, ctx };
++    hle_call_guest(cb, 4, b);
++}
++static void s_DirectSoundEnumerateA(void) {              /* (callback, context) */
++    static uint32_t prim, dev, mod;                      /* the guest may keep them */
++    if (!prim) prim = hle_guest_strdup("Primary Sound Driver"), dev = hle_guest_strdup("Speakers"), mod = hle_guest_strdup("");
++    enumerate(A32(0), A32(1), prim, dev, mod);
++    RET(DS_OK, 2);
++}
++
++static uint32_t guest_wstr(const char *s) {               /* a UTF-16 copy the guest may keep */
++    size_t n = strlen(s);
++    uint32_t w = hle_va(hle_alloc((uint32_t)(2 * n + 2)));
++    for (size_t i = 0; i <= n; i++) MEM16(w + 2 * (uint32_t)i) = (uint8_t)s[i];
++    return w;
++}
++static void s_DirectSoundEnumerateW(void) {              /* (callback, context): FMOD Ex lists devices with this */
++    static uint32_t prim, dev, mod;
++    if (!prim) prim = guest_wstr("Primary Sound Driver"), dev = guest_wstr("Speakers"), mod = guest_wstr("");
++    enumerate(A32(0), A32(1), prim, dev, mod);
+     RET(DS_OK, 2);
+ }
++/* Capture (recording): no device. FMOD asks for these whether or not it records. */
++static void s_DirectSoundCaptureEnumerate(void) { RET(DS_OK, 2); }
++static void s_DirectSoundCaptureCreate(void) { if (A32(1)) MEM32(A32(1)) = 0; RET(DSERR_NODRIVER, 3); }
+ 
+ /* CoCreateInstance(CLSID_DirectSound): the object DirectSoundCreate makes;
+  * the caller's IDirectSound::Initialize follows. */
+@@ -780,5 +814,10 @@ const win32hle_shim win32hle_dsound[] = {
+     { "dsound.dll#1", s_DirectSoundCreate }, { "DirectSoundCreate", s_DirectSoundCreate },
+     { "dsound.dll#2", s_DirectSoundEnumerateA }, { "DirectSoundEnumerateA", s_DirectSoundEnumerateA },
+     { "dsound.dll#11", s_DirectSoundCreate }, { "DirectSoundCreate8", s_DirectSoundCreate },
++    { "dsound.dll#3", s_DirectSoundEnumerateW }, { "DirectSoundEnumerateW", s_DirectSoundEnumerateW },
++    { "dsound.dll#6", s_DirectSoundCaptureCreate }, { "DirectSoundCaptureCreate", s_DirectSoundCaptureCreate },
++    { "dsound.dll#12", s_DirectSoundCaptureCreate }, { "DirectSoundCaptureCreate8", s_DirectSoundCaptureCreate },
++    { "dsound.dll#7", s_DirectSoundCaptureEnumerate }, { "DirectSoundCaptureEnumerateA", s_DirectSoundCaptureEnumerate },
++    { "dsound.dll#8", s_DirectSoundCaptureEnumerate }, { "DirectSoundCaptureEnumerateW", s_DirectSoundCaptureEnumerate },
+     { 0, 0 }
+ };

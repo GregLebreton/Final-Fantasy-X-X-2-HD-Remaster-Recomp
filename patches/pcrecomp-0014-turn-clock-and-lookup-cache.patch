@@ -1,0 +1,60 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index bc95660..fdc3684 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -101,10 +101,20 @@ static volatile unsigned g_owner_gen;   /* bumped on every take */
+  * waits (a Sleep, an event) still gives the machine up at once. */
+ static volatile uint64_t g_take_ns;
+ uint64_t hle_mono_ns(void);
++/* The turn's clock, read at every import and loop back-edge while a thread waits. On arm64 the
++ * generic timer's virtual count, a register read: CLOCK_MONOTONIC through the vDSO took 8% of
++ * FFX's render thread on the Thor. Its units are ticks there (cntfrq_el0 a second), ns elsewhere. */
++#if defined(__aarch64__)
++static inline uint64_t turn_now(void) { uint64_t t; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t)); return t; }
++static uint64_t turn_per_us(void) { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); return f >= 1000000 ? f / 1000000 : 1; }
++#else
++static inline uint64_t turn_now(void) { return hle_mono_ns(); }
++static uint64_t turn_per_us(void) { return 1000; }
++#endif
+ static int slice_over(void) {
+     static uint64_t slice = 0;
+-    if (!slice) { const char *e = getenv("HLE_SLICE_US"); slice = (e ? strtoull(e, NULL, 10) : 2000) * 1000ull; if (!slice) slice = 1; }
+-    return hle_mono_ns() - g_take_ns >= slice;
++    if (!slice) { const char *e = getenv("HLE_SLICE_US"); slice = (e ? strtoull(e, NULL, 10) : 2000) * turn_per_us(); if (!slice) slice = 1; }
++    return turn_now() - g_take_ns >= slice;
+ }
+ 
+ extern volatile unsigned hle_dbg_takes;
+@@ -125,7 +135,7 @@ static void mach_take(void) {
+     pthread_mutex_lock(&g_mach);
+     __sync_fetch_and_sub(&g_waiters, 1);
+     g_owner_gen++;
+-    g_take_ns = hle_mono_ns();
++    g_take_ns = turn_now();
+     hle_dbg_takes++;
+ #ifndef __EMSCRIPTEN__
+     __sync_synchronize();                     /* the new owner, before reading the watchers */
+@@ -257,11 +267,22 @@ void hle_yield(void) {
+ /* ------------------------------------------------------------- dispatch
+  * recomp_lookup searches the generated dispatch table (declared extern in
+  * recomp_types.h; defined by the lifted program, or the selftest). */
++/* A direct-mapped cache in front of the table's binary search (17 steps over FFX's 90,000
++ * functions, most of them cache misses: 8% of its render thread on the Thor). Only the table's
++ * own answers are kept: hle_lookup_more's can change as a host loads and frees modules. Lifted
++ * code runs under the machine, so one thread uses the cache at a time. */
++#define LOOKUP_CACHE (1u << 14)
++static struct { uint32_t va; recomp_func_t fn; } g_lookup_cache[LOOKUP_CACHE];
+ recomp_func_t recomp_lookup(uint32_t va) {
++    uint32_t h = (va ^ (va >> 14)) & (LOOKUP_CACHE - 1);
++    if (g_lookup_cache[h].va == va && g_lookup_cache[h].fn) return g_lookup_cache[h].fn;
+     uint32_t lo = 0, hi = recomp_dispatch_count;
+     while (lo < hi) {
+         uint32_t mid = lo + (hi - lo) / 2, m = recomp_dispatch_table[mid].address;
+-        if (m == va) return recomp_dispatch_table[mid].func;
++        if (m == va) {
++            g_lookup_cache[h].va = va, g_lookup_cache[h].fn = recomp_dispatch_table[mid].func;
++            return recomp_dispatch_table[mid].func;
++        }
+         if (m < va) lo = mid + 1; else hi = mid;
+     }
+     return hle_lookup_more ? hle_lookup_more(va) : NULL;

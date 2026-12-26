@@ -1,0 +1,32 @@
+diff --git a/runtime/win32hle/hle_path.c b/runtime/win32hle/hle_path.c
+index 436a89e..4d2ba2c 100644
+--- a/runtime/win32hle/hle_path.c
++++ b/runtime/win32hle/hle_path.c
+@@ -178,10 +178,17 @@ void hle_set_overlay(const char *base, const char *overlay) {
+     if (!g_overlay_base || !g_overlay) free(g_overlay_base), free(g_overlay), g_overlay_base = g_overlay = NULL;
+ }
+ 
++/* An absolute host path: /... (POSIX), or X:/... on a Windows host. */
++#ifdef _WIN32
++#define HOST_ABS(p) ((p)[0] == '/' || ((p)[0] && (p)[1] == ':'))
++#else
++#define HOST_ABS(p) ((p)[0] == '/')
++#endif
++
+ /* host as an absolute path, if it is relative (to the cwd). */
+ static void absolute(const char *host, char *out, size_t n) {
+     char cwd[768];
+-    if (host[0] == '/' || !getcwd(cwd, sizeof cwd)) snprintf(out, n, "%s", host);
++    if (HOST_ABS(host) || !getcwd(cwd, sizeof cwd)) snprintf(out, n, "%s", host);
+     else snprintf(out, n, "%s/%s", cwd, strcmp(host, ".") ? host : "");
+     size_t l = strlen(out);
+     while (l > 1 && out[l - 1] == '/') out[--l] = 0;
+@@ -324,7 +331,7 @@ static int host_path_plain(const char *guest, char *out, size_t n) {
+  * drive; otherwise Z: and the whole path. Backslashes. */
+ void hle_guest_path(const char *host, char *out, size_t n) {
+     char abs[1024];
+-    if (host[0] != '/') {
++    if (!HOST_ABS(host)) {
+         char cwd[768];
+         if (!getcwd(cwd, sizeof cwd)) cwd[0] = 0;
+         snprintf(abs, sizeof abs, "%s/%s", cwd, host);

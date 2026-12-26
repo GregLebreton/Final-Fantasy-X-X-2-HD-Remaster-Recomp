@@ -1,0 +1,66 @@
+diff --git a/tools/disasm/disasm32.py b/tools/disasm/disasm32.py
+index cc4b7fb..13dac86 100644
+--- a/tools/disasm/disasm32.py
++++ b/tools/disasm/disasm32.py
+@@ -299,6 +299,7 @@ class Disassembler:
+         image_base: PE image base address
+         sections: list of Section objects from pe_analyze
+         """
++        self._decoded = {}     # file offset - address -> {address: Instruction} (disassemble_at)
+         self.pe_data = pe_data
+         self.image_base = image_base
+         self.sections = sections
+@@ -540,16 +541,43 @@ class Disassembler:
+         if data is None:
+             return
+ 
+-        for insn in decode(self.md, data, va):
+-            yield Instruction(
+-                address=insn.address,
+-                size=insn.size,
+-                mnemonic=insn.mnemonic,
+-                op_str=insn.op_str,
+-                bytes=bytes(insn.bytes),
+-                operands=([_LightOp(o) for o in insn.operands] if self.light_operands
+-                          else list(insn.operands)) if insn.operands else [],
+-            )
++        # Bodies overlap: an entry inside a function decodes the rest of it
++        # again, and FFX.exe came to 15 decodes of each instruction (61 in its
++        # worst 4 KB). Each is decoded once and shared; the lifter only reads
++        # them. The key is where the bytes are in the file, with their address:
++        # a window that runs off its section reads what follows in the file.
++        offset = self._va_to_offset(va)
++        known = None if self.light_operands or offset is None else self._decoded.setdefault(offset - va, {})
++        at, end = va, va + len(data)
++        while at < end:
++            insn = known.get(at) if known is not None else None
++            if insn is not None:
++                if insn.end_address > end:      # cut off by the window: not decoded
++                    return
++                at = insn.end_address
++                yield insn
++                continue
++            last = at
++            for i in decode(self.md, memoryview(data)[at - va:], at):
++                insn = Instruction(
++                    address=i.address,
++                    size=i.size,
++                    mnemonic=i.mnemonic,
++                    op_str=i.op_str,
++                    bytes=bytes(i.bytes),
++                    operands=([_LightOp(o) for o in i.operands] if self.light_operands
++                              else list(i.operands)) if i.operands else [],
++                )
++                if known is not None:
++                    known[at] = insn
++                at = insn.end_address
++                yield insn
++                if known is not None and at in known:
++                    break                       # the rest was decoded before
++            else:
++                return                          # an undecodable byte, or the end
++            if at == last:
++                return
+ 
+     def jump_table_targets(self, insn, limit: int = 256) -> list:
+         """Entries of the jump table an indirect `jmp` dispatches through.

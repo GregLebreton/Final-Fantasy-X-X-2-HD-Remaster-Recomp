@@ -1,0 +1,24 @@
+{
+ "id": "gog-60167371735553975",
+ "store": "gog",
+ "store_name": "GOG",
+ "build": "60167371735553975",
+ "revision": "2026-09-10",
+ "files": {
+  "FFX.exe": {
+   "size": 10676224,
+   "sha256": "96cc0dbda141a96d6e99dad1b214725a1f1672adc2d6f911bb9509397cc5934e",
+   "zero_blocks": 11
+  },
+  "FFX-2.exe": {
+   "size": 12270080,
+   "sha256": "7413159b48425a2b046c7d5739a2a302ee371b8fc5af606a3432fc289de16f95",
+   "zero_blocks": 14
+  },
+  "FFX&X-2_Will.exe": {
+   "size": 10630656,
+   "sha256": "a02e2964b51a324feafd88c9ba1aa4f663f04cfbd81978eaed014dd04314f30f",
+   "zero_blocks": 12
+  }
+ }
+}

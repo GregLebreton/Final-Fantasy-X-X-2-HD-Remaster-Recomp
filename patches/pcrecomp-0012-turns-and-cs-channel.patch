@@ -1,0 +1,127 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 547cdca..bc95660 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -94,6 +94,18 @@ void hle_fatal(const char *fmt, ...) {
+ static pthread_mutex_t g_mach = PTHREAD_MUTEX_INITIALIZER;
+ static volatile int      g_waiters;     /* threads blocked in mach_take */
+ static volatile unsigned g_owner_gen;   /* bumped on every take */
++/* A turn: a thread hands the machine over at an import or loop back-edge only once it has held
++ * it this long (HLE_SLICE_US, default 2000). Handing over at every import cost FFX a third of
++ * its time: its main and render threads, which run side by side on Windows, swapped at each of
++ * the hundreds of D3D calls of a frame, and a frame of 300 draws took 90 ms. A thread that
++ * waits (a Sleep, an event) still gives the machine up at once. */
++static volatile uint64_t g_take_ns;
++uint64_t hle_mono_ns(void);
++static int slice_over(void) {
++    static uint64_t slice = 0;
++    if (!slice) { const char *e = getenv("HLE_SLICE_US"); slice = (e ? strtoull(e, NULL, 10) : 2000) * 1000ull; if (!slice) slice = 1; }
++    return hle_mono_ns() - g_take_ns >= slice;
++}
+ 
+ extern volatile unsigned hle_dbg_takes;
+ int hle_debug_waiters(void) { return g_waiters; }
+@@ -113,6 +125,7 @@ static void mach_take(void) {
+     pthread_mutex_lock(&g_mach);
+     __sync_fetch_and_sub(&g_waiters, 1);
+     g_owner_gen++;
++    g_take_ns = hle_mono_ns();
+     hle_dbg_takes++;
+ #ifndef __EMSCRIPTEN__
+     __sync_synchronize();                     /* the new owner, before reading the watchers */
+@@ -347,7 +360,7 @@ uint64_t hle_ticks_ns(uint64_t d) {
+ int hle_regcheck;                                         /* set by a host: see shim_entry */
+ static void shim_entry(void) {
+     uint32_t i = g_pending_shim;
+-    if (g_waiters) hle_yield();
++    if (g_waiters && slice_over()) hle_yield();
+     g_last_import_va = g_shim[i].va;                     /* again: the thread that ran meanwhile set its own */
+     g_cur_import = g_shim[i].name;
+     if (hle_regcheck) {                                    /* HLE_REGCHECK: a shim that changes ebx/esi/edi/ebp */
+@@ -430,7 +443,7 @@ uint32_t hle_call_guest(uint32_t va, int nargs, const uint32_t *args) {
+ }
+ 
+ /* Loops in lifted code hand the machine over too (RECOMP_BACKEDGE). */
+-static void yield_hook(void) { hle_yield(); }
++static void yield_hook(void) { if (g_waiters && slice_over()) hle_yield(); }
+ __attribute__((constructor)) static void install_yield_hook(void) { recomp_yield_hook = yield_hook; }
+ 
+ /* ---------------------------------------------------------- handles
+diff --git a/runtime/win32hle/kernel32.c b/runtime/win32hle/kernel32.c
+index 2cddd3c..8ce372a 100644
+--- a/runtime/win32hle/kernel32.c
++++ b/runtime/win32hle/kernel32.c
+@@ -340,39 +340,44 @@ static void k_DeleteCriticalSection(void) { RETV(1); }
+  * dozen worker threads waiting for jobs (FFX), the one thread with work to do hardly got a
+  * turn. A wait still looks again after `cap` ms, for objects a hook answers (hle_wait_hook)
+  * and anything that changes without saying so. */
+-static pthread_mutex_t g_sig_mx = PTHREAD_MUTEX_INITIALIZER;
+-static pthread_cond_t  g_sig_cv = PTHREAD_COND_INITIALIZER;
+-static volatile unsigned g_sig_gen;
+-static volatile int g_sig_waiters;
+-void hle_signal_any(void) {
++/* Two channels: one for waits on objects, one for critical sections, so a critical section
++ * left (very often) wakes only threads waiting to enter one, not every worker waiting for a job. */
++typedef struct { pthread_mutex_t mx; pthread_cond_t cv; volatile unsigned gen; volatile int waiters; } sigch;
++static sigch g_sig = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
++static sigch g_sig_cs = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
++#define g_sig_gen g_sig.gen
++static void ch_signal(sigch *c) {
+     __sync_synchronize();
+-    if (!g_sig_waiters) { __sync_fetch_and_add(&g_sig_gen, 1); return; }
+-    pthread_mutex_lock(&g_sig_mx);
+-    g_sig_gen++;
+-    pthread_cond_broadcast(&g_sig_cv);
+-    pthread_mutex_unlock(&g_sig_mx);
+-}
+-static void wait_change(unsigned gen, uint32_t ms) {
++    if (!c->waiters) { __sync_fetch_and_add(&c->gen, 1); return; }
++    pthread_mutex_lock(&c->mx);
++    c->gen++;
++    pthread_cond_broadcast(&c->cv);
++    pthread_mutex_unlock(&c->mx);
++}
++void hle_signal_any(void) { ch_signal(&g_sig); }
++static void ch_wait(sigch *c, unsigned gen, uint32_t ms) {
+     struct timespec ts;
+     clock_gettime(CLOCK_REALTIME, &ts);
+     ts.tv_sec += ms / 1000;
+     ts.tv_nsec += (long)(ms % 1000) * 1000000L;
+     if (ts.tv_nsec >= 1000000000L) ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+-    pthread_mutex_lock(&g_sig_mx);
+-    g_sig_waiters++;
+-    while (g_sig_gen == gen)
+-        if (pthread_cond_timedwait(&g_sig_cv, &g_sig_mx, &ts)) break;
+-    g_sig_waiters--;
+-    pthread_mutex_unlock(&g_sig_mx);
++    pthread_mutex_lock(&c->mx);
++    c->waiters++;
++    __sync_synchronize();
++    while (c->gen == gen)
++        if (pthread_cond_timedwait(&c->cv, &c->mx, &ts)) break;
++    c->waiters--;
++    pthread_mutex_unlock(&c->mx);
+ }
++static void wait_change(unsigned gen, uint32_t ms) { ch_wait(&g_sig, gen, ms); }
+ void hle_enter_cs(uint32_t cs) {
+     uint32_t me = hle_thread_id();
+     while (CS_OWNER(cs) && CS_OWNER(cs) != me) {
+         hle_block_begin();
+         for (int i = 0; i < 4; i++) {                  /* the machine back only once it looks free */
+-            unsigned gen = g_sig_gen;
++            unsigned gen = g_sig_cs.gen;
+             if (!CS_OWNER(cs)) break;
+-            wait_change(gen, 5);
++            ch_wait(&g_sig_cs, gen, 5);
+         }
+         hle_block_end();
+     }
+@@ -383,7 +388,7 @@ void hle_enter_cs(uint32_t cs) {
+ void hle_leave_cs(uint32_t cs) {
+     if (CS_OWNER(cs) != hle_thread_id() || !CS_REC(cs)) return;
+     MEM32(cs + 4)--;
+-    if (--CS_REC(cs) == 0) CS_OWNER(cs) = 0, hle_signal_any();
++    if (--CS_REC(cs) == 0) CS_OWNER(cs) = 0, ch_signal(&g_sig_cs);
+ }
+ static void k_EnterCriticalSection(void) { hle_enter_cs(A32(0)); RETV(1); }
+ static void k_LeaveCriticalSection(void) { hle_leave_cs(A32(0)); RETV(1); }

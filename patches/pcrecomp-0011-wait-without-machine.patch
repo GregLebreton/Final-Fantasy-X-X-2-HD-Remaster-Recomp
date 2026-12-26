@@ -1,0 +1,67 @@
+diff --git a/runtime/win32hle/kernel32.c b/runtime/win32hle/kernel32.c
+index 450fc30..2cddd3c 100644
+--- a/runtime/win32hle/kernel32.c
++++ b/runtime/win32hle/kernel32.c
+@@ -368,9 +368,12 @@ static void wait_change(unsigned gen, uint32_t ms) {
+ void hle_enter_cs(uint32_t cs) {
+     uint32_t me = hle_thread_id();
+     while (CS_OWNER(cs) && CS_OWNER(cs) != me) {
+-        unsigned gen = g_sig_gen;
+         hle_block_begin();
+-        wait_change(gen, 5);
++        for (int i = 0; i < 4; i++) {                  /* the machine back only once it looks free */
++            unsigned gen = g_sig_gen;
++            if (!CS_OWNER(cs)) break;
++            wait_change(gen, 5);
++        }
+         hle_block_end();
+     }
+     CS_OWNER(cs) = me;
+@@ -501,6 +504,24 @@ static int try_take(uint32_t h) {
+     }
+ }
+ 
++/* Whether a wait could end now, read without the machine (a hint: the wait looks again with it).
++ * Objects a hook answers (hle_wait_hook) may be ready: the wait looks. */
++static int may_be_ready(int n, const uint32_t *h, int all) {
++    for (int i = 0; i < n; i++) {
++        int r = 1;
++        switch (hle_handle_type(h[i])) {
++        case HLE_H_EVENT: { hevent *e = (hevent *)hle_handle_obj(h[i], HLE_H_EVENT); r = !e || e->signaled; break; }
++        case HLE_H_MUTEX: { hmutex *m = (hmutex *)hle_handle_obj(h[i], HLE_H_MUTEX); r = !m || !m->owner || m->owner == hle_thread_id(); break; }
++        case HLE_H_SEMAPHORE: { hsem *s = (hsem *)hle_handle_obj(h[i], HLE_H_SEMAPHORE); r = !s || s->count > 0; break; }
++        case HLE_H_THREAD: r = hle_thread_done(h[i]); break;
++        default: r = 1;
++        }
++        if (r && !all) return 1;
++        if (!r && all) return 0;
++    }
++    return all;
++}
++
+ /* A handle closed while a thread waits on it (a game that signals its
+  * worker's event, then closes it and frees the worker's object, as at exit):
+  * on Windows the wait holds the object and wakes signalled; here the closed
+@@ -524,10 +545,20 @@ uint32_t hle_wait(int n, const uint32_t *h, int all, uint32_t timeout) {
+         uint32_t spent = ticks_ms() - start;
+         if (timeout != INFINITE && spent >= timeout) return WAIT_TIMEOUT;
+         if (timeout == 0) return WAIT_TIMEOUT;
+-        uint32_t cap = hle_wait_hook ? 2 : 20, left = timeout == INFINITE ? cap : timeout - spent;
++        uint32_t cap = hle_wait_hook ? 2 : 20;
+         hle_block_begin();
+-        wait_change(gen, left < cap ? left : cap);
++        /* Asleep without the machine until one of these objects may be ready: every signal
++         * wakes every waiter, and taking the machine back to look would have them all queue
++         * for it each time any thread leaves a critical section. */
++        for (;;) {
++            uint32_t now = ticks_ms() - start, left = timeout == INFINITE ? cap : (now < timeout ? timeout - now : 0);
++            if (!left) break;
++            wait_change(gen, left < cap ? left : cap);
++            gen = g_sig_gen;
++            if (may_be_ready(n, h, all) || (timeout == INFINITE && ticks_ms() - start >= 100)) break;
++        }
+         hle_block_end();
++        if (timeout == INFINITE) start = ticks_ms();
+     }
+ }
+ static void k_WaitForSingleObject(void) { uint32_t h = A32(0); RET(hle_wait(1, &h, 0, A32(1)), 2); }

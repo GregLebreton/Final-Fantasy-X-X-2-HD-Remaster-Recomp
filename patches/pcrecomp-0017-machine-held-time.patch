@@ -1,0 +1,47 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 565e1b3..c22fcdb 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -91,7 +91,7 @@ void hle_fatal(const char *fmt, ...) {
+ #define HLE_SPIN()  sched_yield()
+ #define HLE_SPINS   1000
+ #endif
+-static pthread_mutex_t g_mach = PTHREAD_MUTEX_INITIALIZER;
++static pthread_mutex_t g_mach = PTHREAD_MUTEX_INITIALIZER;   /* given up by mach_give only */
+ static volatile int      g_waiters;     /* threads blocked in mach_take */
+ static volatile unsigned g_owner_gen;   /* bumped on every take */
+ /* A turn: a thread hands the machine over at an import or loop back-edge only once it has held
+@@ -111,6 +111,15 @@ static uint64_t turn_per_us(void) { uint64_t f; __asm__ volatile("mrs %0, cntfrq
+ static inline uint64_t turn_now(void) { return hle_mono_ns(); }
+ static uint64_t turn_per_us(void) { return 1000; }
+ #endif
++/* How long the machine has been held in all, by any thread: the guest's real work, as its threads
++ * take turns. Added to as the machine is given up, while it is still held. */
++static uint64_t g_held;
++static void mach_give(void) {
++    g_held += turn_now() - g_take_ns;
++    pthread_mutex_unlock(&g_mach);
++}
++/* In ns, up to now; for a thread that holds the machine. */
++uint64_t hle_held_ns(void) { return (g_held + (turn_now() - g_take_ns)) * 1000 / turn_per_us(); }
+ static int slice_over(void) {
+     static uint64_t slice = 0;
+     if (!slice) { const char *e = getenv("HLE_SLICE_US"); slice = (e ? strtoull(e, NULL, 10) : 2000) * turn_per_us(); if (!slice) slice = 1; }
+@@ -225,7 +234,7 @@ void mach_enter(void) {
+ void mach_leave(void) {
+     if (--g_ms.depth == 0) {
+         regs_save(&g_ms.r);
+-        pthread_mutex_unlock(&g_mach);
++        mach_give();
+     }
+ }
+ 
+@@ -237,7 +246,7 @@ void hle_block_begin(void) {
+     if (!g_ms.depth) return;
+     regs_save(&g_ms.r);
+     g_block_gen = g_owner_gen;
+-    pthread_mutex_unlock(&g_mach);
++    mach_give();
+ }
+ /* The mutex is not fair: a thread that gives the machine up for a moment
+  * (a wait with no timeout, polled in a loop) took it straight back, and a

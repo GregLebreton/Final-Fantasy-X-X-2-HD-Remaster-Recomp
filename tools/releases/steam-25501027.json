@@ -1,0 +1,24 @@
+{
+ "id": "steam-25501027",
+ "store": "steam",
+ "store_name": "Steam",
+ "build": "25501027",
+ "revision": "2026-09-10",
+ "files": {
+  "FFX.exe": {
+   "size": 10687744,
+   "sha256": "0537b2a1047f3266e73495cd4e35f63f0777f4231d417699f979954686da686d",
+   "zero_blocks": 10
+  },
+  "FFX-2.exe": {
+   "size": 12281600,
+   "sha256": "6ea7f142f129a43bdaea7eaabda4477a9057e60d12fdae367530c63e9a14cd69",
+   "zero_blocks": 13
+  },
+  "FFX&X-2_Will.exe": {
+   "size": 10641152,
+   "sha256": "18e1b899a091a1a21f0732eab8a49f7067e5347cb442dc35d5910bb23652d123",
+   "zero_blocks": 11
+  }
+ }
+}

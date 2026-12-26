@@ -1,0 +1,956 @@
+package com.ffxthor.game;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntConsumer;
+import java.util.Random;
+
+/** The start screen, laid out like the PC launcher: a dark panel of framed buttons on the left
+ *  (the games, then the options), the title on a starry backdrop on the right. A game whose files
+ *  are missing, incomplete, changed or of another version says so and where they go (GameFiles); one not built into this APK is
+ *  shown as coming later. The options are kept between launches; GameActivity hands Skip tutorials
+ *  and Turbo speed to the game as its environment, and Resolution and Textures go into the game's
+ *  own GameSetting.ini (which the PC launcher would write) just before it starts. */
+public class StartActivity extends Activity {
+    static final String STAY_X = "stay_x", FOLLOW_X2 = "follow_x2", CALM = "calm_bottom";
+    /* the games' own volumes, by their names in GameSetting.ini; a line is left alone until one is chosen here */
+    static final String[] VOLUMES = { "MusicVolume", "VoiceVolume", "SFXVolume" };
+    static final int[] LOUD = { 0, 20, 40, 60, 80, 100 };
+    static boolean calm(android.content.Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(CALM, false); }
+    static final String PREFS = "options", SKIP_TUTORIALS = "skip_tutorials", TURBO_SPEED = "turbo_speed",
+            HIGH_RES = "high_res", HIGH_TEXTURES = "high_textures", HIGH_QUALITY = "high_quality",
+            SHARED_AP = "shared_ap",             /* FFX: everyone in the party earns AP (a cheat) */
+            TOUCH_CHANGE = "touch_change",       /* FFX-2: change dresspheres from the garment grid page */
+            REVEAL_ENEMIES = "reveal_enemies",   /* the battle panel: all enemy info, not only what Scan or Sensor shows */
+            HIDE_FPS = "hide_fps",
+            TURBO_NO_BATTLE = "turbo_no_battle";   /* Turbo stands aside in battles (it runs in them by default) */   /* the FPS readout over the game: hidden from the start */
+
+    private static final int TEXT = Color.rgb(222, 230, 242), BORDER = Color.rgb(108, 127, 160),
+            GOLD = Color.rgb(216, 181, 106);
+    private FrameLayout root;
+    private StartArt.Backdrop backdrop;
+    private StartArt.Save save;
+    private StartArt.Save[] saves = new StartArt.Save[0];
+    private int saveIndex;   /* which save the card shows; 0 the newest */
+    private StartArt.Save[] savesX2 = new StartArt.Save[0];
+    private int saveIndexX2;
+    private Button ffxButton, ffx2Button;
+
+    /** Left/Right (or L1/R1) on FINAL FANTASY X: the save before or after; Start: play from it. */
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        View f = getCurrentFocus();
+        if (!options && f != null && f == ffx2Button && savesX2.length > 0) {
+            int k = e.getKeyCode();
+            int step = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_BUTTON_L1 ? -1
+                    : k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || k == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
+            if (step != 0) {
+                if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) pickSaveX2(step);
+                return true;
+            }
+            if (k == android.view.KeyEvent.KEYCODE_BUTTON_START) {
+                if (e.getAction() == android.view.KeyEvent.ACTION_UP) play(Games.FFX2, savesX2[saveIndexX2].slot - 1);
+                return true;
+            }
+        }
+        if (!options && f != null && f == ffxButton && saves.length > 0) {
+            int k = e.getKeyCode();
+            int step = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_BUTTON_L1 ? -1
+                    : k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || k == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
+            if (step != 0) {
+                if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) pickSave(step);
+                return true;
+            }
+            if (k == android.view.KeyEvent.KEYCODE_BUTTON_START) {
+                if (e.getAction() == android.view.KeyEvent.ACTION_UP) play(Games.FFX, save.slot - 1);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void pickSave(int step) {
+        if (saves.length < 2) return;
+        saveIndex = (saveIndex + step + saves.length) % saves.length;
+        save = saves[saveIndex];
+        backdrop.setSave(save);
+        if (bottom != null) bottom.setIndex(saveIndex);
+        if (card instanceof StartArt.SaveCard) ((StartArt.SaveCard) card).show(save, saveIndex, saves.length);
+    }
+
+    private void pickSaveX2(int step) {
+        if (savesX2.length < 2) return;
+        saveIndexX2 = (saveIndexX2 + step + savesX2.length) % savesX2.length;
+        backdrop.setSaveX2(savesX2[saveIndexX2]);
+        if (bottom != null) bottom.setIndexX2(saveIndexX2);
+        if (cardX2 != null) cardX2.show(savesX2[saveIndexX2], saveIndexX2, savesX2.length);
+    }
+    private int shownGame;   /* whose card shows: 0 FFX, 1 FFX-2 */
+    private StartArt.X2Card cardX2;
+    private View card;
+    private StartArt.BottomScreen bottom;   /* the save card on the second screen, when there is one */
+
+    /** The bottom screen's save card: opened with the start screen, closed when it goes (a game
+     *  takes the bottom screen for its own panel). */
+    private void showBottom() {
+        if (bottom != null || paused) return;   /* a build that ends once a game is up redraws this screen */
+        android.view.Display d = BattlePanel.findDisplay(this, getDisplay());
+        if (d == null) return;
+        try {
+            bottom = new StartArt.BottomScreen(this, d, saves, saveIndex, savesX2, saveIndexX2,
+                    step -> { if (shownGame == 0) pickSave(step); else pickSaveX2(step); });
+            bottom.show();
+        } catch (android.view.WindowManager.InvalidDisplayException e) {
+            android.util.Log.w("ffx", "start screen could not open on display " + d.getDisplayId(), e);
+            bottom = null;
+        }
+    }
+
+    private boolean paused;
+
+    @Override
+    protected void onPause() {
+        paused = true;
+        if (bottom != null) bottom.dismiss();
+        bottom = null;
+        super.onPause();
+    }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        SteamLink.later(this);   /* achievements earned while there was no network */
+        root = new FrameLayout(this);
+        setContentView(root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        paused = false;
+        immersive();
+        checked.clear();   /* files may have been copied meanwhile */
+        build();
+    }
+
+    /** What is known of each game's files. Files that passed before and have not changed since pass
+     *  at once; otherwise they are read whole on a thread of their own, and the screen is built
+     *  again with the answer. */
+    private final java.util.Map<Games.Game, GameFiles.Result> checked = new java.util.HashMap<>();
+    private boolean checking;
+    private static GameFiles files;
+
+    private GameFiles.Result files(Games.Game g) {
+        GameFiles.Result r = checked.get(g);
+        if (r != null) return r;
+        SharedPreferences seen = getSharedPreferences("files", MODE_PRIVATE);
+        try {
+            if (files == null) files = new GameFiles(getAssets().open("releases.txt"));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("releases.txt is not in the app", e);
+        }
+        File dir = Games.folder(this);
+        String stamp = files.stamp(dir, g.exe, g.data, g.magic);
+        if (stamp.equals(seen.getString(g.lib, ""))) {
+            r = new GameFiles.Result(true, seen.getString(g.lib + "_store", ""), seen.getString(g.lib + "_note", ""));
+            checked.put(g, r);
+            return r;
+        }
+        if (checking) return null;   /* one at a time: this one when the screen is built again */
+        checking = true;
+        new Thread(() -> {
+            long t = android.os.SystemClock.elapsedRealtime();
+            GameFiles.Result now = files.check(dir, g.exe, g.data, g.magic);
+            android.util.Log.i("ffx", g.exe + ": files checked in " + (android.os.SystemClock.elapsedRealtime() - t) + " ms: "
+                    + (now.ok ? "good, " : "refused, ") + now.store + " " + now.note);
+            if (now.ok) seen.edit().putString(g.lib, stamp).putString(g.lib + "_store", now.store).putString(g.lib + "_note", now.note).apply();
+            runOnUiThread(() -> {
+                checking = false;
+                checked.put(g, now);
+                if (isFinishing() || isDestroyed()) return;
+                if (options && menu != null) menu.refresh(); else build();
+            });
+        }, "files").start();
+        return null;
+    }
+
+    /** Full screen: the navigation and status bars hidden (a swipe from the edge shows them). */
+    private void immersive() {
+        android.view.WindowInsetsController c = getWindow().getInsetsController();
+        if (c == null) return;
+        c.hide(android.view.WindowInsets.Type.systemBars());
+        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+    }
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private void build() {
+        root.removeAllViews();
+        saves = StartArt.saves(this);
+        if (saveIndex >= saves.length) saveIndex = 0;
+        save = saves.length > 0 ? saves[saveIndex] : null;
+        savesX2 = StartArt.savesX2(this);
+        if (saveIndexX2 >= savesX2.length) saveIndexX2 = 0;
+        backdrop = new StartArt.Backdrop(this, save, true);
+        backdrop.setSaveX2(savesX2.length > 0 ? savesX2[saveIndexX2] : null);
+        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        menu = null;
+        if (options) { showOptions(); return; }
+        if (bottom != null) bottom.setOver(null);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(row, new FrameLayout.LayoutParams(-1, -1));
+
+        // the left panel
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(dp(28), dp(18), dp(28), dp(14));
+        /* in a scroll view: more options than fit the screen scroll, and the controller's focus
+         * scrolls them into view; when all fit, the spacers still spread them out */
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] { Color.argb(240, 22, 22, 24), Color.argb(235, 44, 44, 48), Color.argb(240, 26, 26, 28) }));
+        scroll.addView(panel, new FrameLayout.LayoutParams(-1, -2));
+        row.addView(scroll, new LinearLayout.LayoutParams(0, -1, 0.36f));
+        View edge = new View(this);
+        edge.setBackgroundColor(Color.argb(160, 120, 120, 130));
+        row.addView(edge, new LinearLayout.LayoutParams(dp(2), -1));
+
+        panel.addView(ornament());
+        panel.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+
+        StringBuilder notes = new StringBuilder();
+        boolean copy = false;   /* a game needs its files copied (again) */
+        store = "";
+        ffxButton = null;
+        ffx2Button = null;
+        Button first = null;
+        for (Games.Game g : Games.ALL) {
+            if (awards) break;   /* this page shows only their own */
+            GameFiles.Result f = BuildConfig.ON_DEVICE && BuildService.running ? null : BuildConfig.ON_DEVICE || g.built(this) ? files(g) : null;
+            if (f != null && !f.note.isEmpty() && !(BuildConfig.ON_DEVICE && !f.ok && !new File(Games.folder(this), g.exe).isFile())) notes.append(g.title).append(' ').append(f.note).append("\n");
+            if (f != null && !f.store.isEmpty() && !store.contains(f.store)) store += (store.isEmpty() ? "" : " and ") + f.store;
+            Button btn;
+            if (BuildConfig.ON_DEVICE && BuildService.running) {
+                btn = frameButton(g.title, 21, false);
+            } else if (BuildConfig.ON_DEVICE && f != null && !(f.ok && g.built(this))) {
+                btn = f.ok ? frameButton(g.title + (OnDevice.outdated(this, g) ? "\nfinish the update" : OnDevice.begun(this, g) ? "\ngo on building it" : "\nbuild it (once)"), 19, true)
+                        : frameButton(g.title + "\nchoose your game folder", 19, true);
+                btn.setOnClickListener(v -> { if (f.ok) askBuild(g); else pickFolder(); });
+                if (first == null) first = btn;
+            } else if (!BuildConfig.ON_DEVICE && !g.built(this)) {
+                btn = frameButton(g.title + "\ncoming later", 19, false);
+            } else if (f == null) {
+                btn = frameButton(g.title + "\nchecking the game files\u2026", 19, false);
+            } else if (!f.ok) {
+                btn = frameButton(g.title + "\ngame files needed", 19, false);
+                copy = true;
+            } else {
+                btn = frameButton(g.title, 20, true);
+                btn.setPadding(dp(4), dp(14), dp(4), dp(14));   /* FINAL FANTASY X-2 on one line */
+                btn.setOnClickListener(v -> play(g, -1));
+                if (g == Games.FFX) ffxButton = btn;
+                if (g == Games.FFX2) ffx2Button = btn;
+                final int tint = g == Games.FFX2 ? 1 : 0;
+                final View.OnFocusChangeListener lit = btn.getOnFocusChangeListener();
+                btn.setOnFocusChangeListener((v, has) -> {
+                    lit.onFocusChange(v, has);
+                    if (has) {
+                        shownGame = tint;
+                        backdrop.setGame(tint);
+                        if (bottom != null) bottom.setGame(tint);
+                        if (card != null) card.animate().alpha(tint == 0 ? 1f : 0f).setDuration(400).start();
+                        if (cardX2 != null) cardX2.animate().alpha(tint == 0 ? 0f : 1f).setDuration(400).start();
+                    }
+                });
+                if (first == null) first = btn;
+            }
+            panel.addView(btn);
+        }
+
+        View sep = ornament();
+        ((LinearLayout.LayoutParams) sep.getLayoutParams()).topMargin = dp(18);
+        panel.addView(sep);
+        if (awards) awards(panel);
+        else {   /* the main screen: the games, then a way into the options */
+            Button opt = optionButton();
+            opt.setText("Options");
+            opt.setTextSize(17);
+            opt.setOnClickListener(v -> { OptionsMenu.page = OptionsMenu.row = 0; options = true; build(); });
+            panel.addView(opt);
+            optButton = opt;
+            Button won = optionButton();
+            won.setText("Achievements");
+            won.setTextSize(17);
+            won.setOnClickListener(v -> { fromOptions = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build(); });
+            panel.addView(won);
+            if (first == null) first = opt;
+        }
+        if (BuildConfig.ON_DEVICE && !awards) {
+            if (BuildService.running) {
+                Button halt = optionButton();
+                halt.setText("Stop");
+                halt.setOnClickListener(v -> { halt.setEnabled(false); halt.setText("Stopping\u2026"); new Thread(OnDevice::stop).start(); });
+                panel.addView(halt);
+                first = halt;
+            } else if (!BuildService.problem.isEmpty()) notes.append("\n").append(BuildService.problem);
+        }
+        if (copy) notes.append("\nCopy the files from your own Steam or GOG install (FINAL FANTASY FFX&FFX-2 HD Remaster) into\n")
+                .append(Games.folder(this).getAbsolutePath());
+        if (left && optButton != null) first = optButton;   /* out of the menu: the pointer stays where it was */
+        left = false;
+        finishPanel(panel, row, notes, first);
+    }
+
+    private String store = "";   /* where the files in the game folder come from */
+
+    /** The Options menu: every setting, kept between launches, and Back to the games. */
+    private boolean options;
+
+    private OptionsMenu menu;   /* while it shows */
+    private Button optButton;
+    private boolean left;       /* just now */
+
+    private void showOptions() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        OptionsMenu m = menu = new OptionsMenu(this, () -> { options = false; left = true; build(); }, g -> {
+            shownGame = g;
+            backdrop.setGame(g);
+            if (bottom != null) bottom.setGame(g);
+        });
+        final int both = OptionsMenu.BOTH, x = OptionsMenu.X, x2 = OptionsMenu.X2;
+
+        OptionsMenu.Page p = new OptionsMenu.Page("Gameplay");
+        m.pages.add(p);
+        p.add(OptionsMenu.flag(prefs, "Enemy info", both, REVEAL_ENEMIES, true, "Reveal all", "Scan / Sensor")).starts()
+                .says("How much the bottom screen tells you about enemies.", "The enemy part of the battle page. The game itself stays the same.",
+                        "Scan / Sensor for a first playthrough. It shows only what you have earned.", "Reveal all gives away HP, weaknesses, steals and drops.");
+        p.add(OptionsMenu.flag(prefs, "Skip tutorials", x, SKIP_TUTORIALS, true, "On", "Off")).starts()
+                .says("Skips the tutorials.", "Tutorials in FFX only.", "Off the first time you play, On after that.", "");
+        p.add(new OptionsMenu.Row("Turbo speed", x)).picks(1, () -> prefs.getInt(TURBO_SPEED, 4) == 2 ? 0 : 1,
+                        i -> prefs.edit().putInt(TURBO_SPEED, i == 0 ? 2 : 4).apply(), "2x", "4x").starts()
+                .says("How fast the game runs while Turbo is on. Press Select + X while playing to turn Turbo on or off.", "Walking, scenes and battles in FFX.",
+                        "4x for grinding, 2x if that is hard to control.", "Turbo works the processor harder, so expect a warmer device.");
+        p.add(OptionsMenu.flag(prefs, "Turbo in battles", x, TURBO_NO_BATTLE, false, "On", "Off")).starts()
+                .says("Keeps Turbo running in battles. Off returns to normal speed when a battle starts.", "Battles in FFX, only while Turbo is on.", "On for grinding.", "");
+        p.add(OptionsMenu.flag(prefs, "Shared AP", x, SHARED_AP, true, "On", "Off")).starts()
+                .says("Everyone in the party earns AP from a battle, even without taking a turn.", "Battles in FFX. Anyone knocked out at the end still earns none.",
+                        "Off, to play FFX the way it was made.", "");
+
+        p = new OptionsMenu.Page("Graphics");
+        m.pages.add(p);
+        final String[] keys = { HIGH_RES, HIGH_TEXTURES, HIGH_QUALITY };
+        final boolean[][] sets = { { false, false, false }, { false, true, false }, { true, true, true } };
+        OptionsMenu.Row preset = p.add(new OptionsMenu.Row("Preset", both)).picks(0, () -> {
+            for (int i = 0; i < sets.length; i++) {
+                boolean same = true;
+                for (int j = 0; j < keys.length; j++) same &= prefs.getBoolean(keys[j], false) == sets[i][j];
+                if (same) return i;
+            }
+            return sets.length;
+        }, i -> {
+            SharedPreferences.Editor e = prefs.edit();
+            for (int j = 0; j < keys.length; j++) e.putBoolean(keys[j], sets[i][j]);
+            e.apply();
+        }, "Performance", "Balanced", "Quality", "Custom").starts()
+                .says("Sets Resolution, Textures and Smooth edges in one go. Change one of them yourself and this shows Custom.", "Picture quality in both games.",
+                        "Performance. The steady 30 fps we measured was with these settings.", "");
+        preset.shown = sets.length;
+        preset.under = new String[] { "720p, low, low", "720p, high, low", "1080p, high, high", "your own mix" };
+        p.add(OptionsMenu.flag(prefs, "Resolution", both, HIGH_RES, false, "720p", "1080p")).starts()
+                .says("How many pixels the game draws. 1080p looks sharper.", "Sharpness, and the work for the graphics chip.", "720p.", "1080p is more than twice as many pixels.");
+        p.add(OptionsMenu.flag(prefs, "Textures", both, HIGH_TEXTURES, false, "Low", "High")).starts()
+                .says("How detailed characters, clothes and places look.", "Picture detail and memory.", "Low.", "");
+        p.add(OptionsMenu.flag(prefs, "Smooth edges", both, HIGH_QUALITY, false, "Low", "High")).starts()
+                .says("Softens jagged lines around characters and objects (anti-aliasing).", "Edges, and the work for the graphics chip.", "Low.", "");
+        p.add(OptionsMenu.flag(prefs, "FPS counter", both, HIDE_FPS, false, "Shown", "Hidden")).starts()
+                .says("The small frame rate readout in the corner of the top screen.", "Only what you see. The game runs the same.", "", "While playing, tap that corner to show or hide it.");
+
+        if (BattlePanel.findDisplay(this, getDisplay()) != null) {
+            p = new OptionsMenu.Page("Dual Screen");
+            m.pages.add(p);
+            p.add(new OptionsMenu.Row("Bottom screen brightness", both)).picks(0, () -> {
+                int now = prefs.getInt(BottomLight.KEY, 0);
+                for (int i = 0; i < BottomLight.LEVELS.length; i++) if (BottomLight.LEVELS[i] == now) return i;
+                return 0;
+            }, i -> {
+                prefs.edit().putInt(BottomLight.KEY, BottomLight.LEVELS[i]).apply();
+                if (bottom != null) BottomLight.apply(bottom.getWindow(), BottomLight.LEVELS[i]);
+            }, "As the Thor", "100%", "75%", "50%", "25%", "10%")
+                    .says("How bright the bottom screen is while this app is open. The top screen keeps its own brightness.",
+                            "The bottom screen here and in both games. The Thor's own setting comes back when you leave.", "", "");
+            p.add(new OptionsMenu.Row("Dim when idle", both)).picks(0, () -> {
+                int now = prefs.getInt(BottomLight.IDLE, 0);
+                for (int i = 0; i < BottomLight.IDLES.length; i++) if (BottomLight.IDLES[i] == now) return i;
+                return 0;
+            }, i -> prefs.edit().putInt(BottomLight.IDLE, BottomLight.IDLES[i]).apply(), "Never", "30 seconds", "1 minute", "3 minutes").starts()
+                    .says("Turns the bottom screen down low while you play without touching it.",
+                            "The bottom screen in both games. A touch, a battle or an achievement lights it up again.", "",
+                            "The touch that lights it up does nothing else.");
+            OptionsMenu.Row anim = OptionsMenu.flag(prefs, "Bottom screen animations", both, CALM, false, "Full", "Reduced");
+            final IntConsumer keep = anim.set;
+            anim.set = i -> { keep.accept(i); if (bottom != null) bottom.backdrop.calm = calm(this); };
+            p.add(anim).says("Reduced stops what moves only for show: floating lights, pulses and glows.",
+                    "The bottom screen here and in both games. HP bars, turn gauges and damage numbers still move.", "Full.", "");
+            p.add(OptionsMenu.flag(prefs, "Follow the game's menu", x, STAY_X, false, "On", "Off")).starts()
+                    .says("The bottom screen changes with the game's menu: Items, Sphere Grid, Equip, Customize, Overdrive and Aeons each have a page.",
+                            "FFX's menus only. Battles always have their own page.", "On.", "Off keeps the page you chose.");
+            p.add(OptionsMenu.flag(prefs, "Follow the game's menu", x2, FOLLOW_X2, true, "On", "Off")).starts()
+                    .says("Opens the page that fits when you open Equip, Garment Grids, Abilities or Dresspheres in the game, and goes back after.",
+                            "FFX-2's menus only. Battles always have their own page.", "", "If you pick another page yourself, it stays there.");
+        }
+
+        p = new OptionsMenu.Page("Audio");
+        m.pages.add(p);
+        String[][] sounds = { { "Music", "The music in both games." }, { "Voice", "Speech in scenes and battles, in both games." },
+                { "Sound effects", "Battle, menu and world sounds in both games." } };
+        for (int k = 0; k < VOLUMES.length; k++) {
+            final String key = VOLUMES[k];
+            p.add(new OptionsMenu.Row(sounds[k][0] + " volume", both)).picks(LOUD.length - 1, () -> {
+                int now = prefs.getInt(key, 100);
+                for (int i = 0; i < LOUD.length; i++) if (LOUD[i] == now) return i;
+                return LOUD.length - 1;
+            }, i -> prefs.edit().putInt(key, LOUD[i]).apply(), "Off", "20%", "40%", "60%", "80%", "100%").starts()
+                    .says("How loud this is, next to the other sounds.", sounds[k][1], "100%. Use the Thor's volume buttons for everything together.", "");
+        }
+
+        p = new OptionsMenu.Page("Achievements");
+        m.pages.add(p);
+        String who = SteamLink.account(this);
+        p.add(new OptionsMenu.Row("Steam account", both)).does(who.isEmpty() ? "Sign in" : "Sign out", () -> who.isEmpty() ? "Not signed in" : "Signed in", () -> {
+            if (who.isEmpty()) { fromOptions = true; options = false; awards = steamCode = true; steamGo++; }
+            else SteamLink.signOut(this);
+            build();
+        }).says("Sign in by scanning a code with the Steam app on your phone. Your password is never typed here.",
+                "Only sending achievements. Playing never needs it, with a Steam or a GOG copy.", "", "");
+        if (!who.isEmpty()) {
+            OptionsMenu.Row send = p.add(new OptionsMenu.Row("Send to Steam", both)).picks(1, () -> SteamLink.sending(this) ? 0 : 1, i -> sendToSteam(i == 0), "On", "Off")
+                    .says("Unlocks the achievements you earn here on your Steam account too.", "Your Steam account, straight away. An unlock cannot be undone from here.", "",
+                            "The game must be on your Steam account. With a GOG copy only, your achievements are still kept in this app.");
+            send.keep = true;
+            send.say = () -> asking ? "Asking Steam\u2026" : "";
+        }
+        p.add(new OptionsMenu.Row("Pop-up messages", both)).picks(0, () -> Achievements.messages(this), i -> prefs.edit().putInt(Achievements.MESSAGES, i).apply(),
+                "On", "Short", "Off").starts()
+                .says("The message on the bottom screen when you earn an achievement.", "Only the message. Achievements are still earned, listed and sent as before.",
+                        "", "On stays for 6 seconds, Short for 3.");
+        p.add(new OptionsMenu.Row("View achievements", both)).does("Open the list", () -> "Open", () -> {
+            fromOptions = true; options = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build();
+        }).says("Every achievement in both games, the ones you have earned first.", "", "", "");
+
+        p = new OptionsMenu.Page("Experimental");
+        m.pages.add(p);
+        p.add(OptionsMenu.flag(prefs, "Touch spherechange", x2, TOUCH_CHANGE, true, "On", "Off")).starts()
+                .says("Change dresspheres in battle from the Garment Grid on the bottom screen.",
+                        "Battles in FFX-2. It presses the game's own buttons, so ATB, gates and restrictions still count.",
+                        "Off, unless you want to help test it.", "Not tested yet in boss battles, or with Curse or Petrify.");
+
+        p = new OptionsMenu.Page("System");
+        m.pages.add(p);
+        p.add(new OptionsMenu.Row("App version", both)).says("The version of this app. Please include it when you report a problem.", "", "", "").value = () -> BuildConfig.VERSION_NAME;
+        p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
+                .says("The free software inside this app and its licences.", "", "", "");
+        for (Games.Game g : Games.ALL) {
+            String s = g == Games.FFX ? "FFX" : "FFX-2";
+            OptionsMenu.Row f = p.add(new OptionsMenu.Row("Check " + s + " files", g == Games.FFX ? x : x2)).does("Check now", () -> fileState(g), () -> checkAgain(g))
+                    .says("Reads your copy of " + g.title + " again and compares it with the original from Steam or GOG.",
+                            "Nothing is changed. It only looks for missing, incomplete or changed files.", "", "");
+            f.say = () -> {
+                GameFiles.Result r = checked.get(g);
+                if (r == null) return "";
+                if (!r.note.isEmpty()) return "This copy " + r.note;
+                return looked.contains(g) ? "Checked just now: everything is as it should be." : "";
+            };
+        }
+        OptionsMenu.Row all = p.add(new OptionsMenu.Row("Restore all defaults", both))
+                .says("Puts every setting in every category back to how it came. You see the list and confirm first.",
+                        "Settings only. Saves, game files, achievements and your Steam account stay.", "", "");
+        all.apart = true;
+
+        card = null;
+        cardX2 = null;
+        showBottom();
+        m.alone = bottom == null;
+        if (bottom != null) bottom.setOver(m.info = new OptionsMenu.Info(bottom.getContext(), m));
+        backdrop.setGame(shownGame);
+        root.addView(m, new FrameLayout.LayoutParams(-1, -1));
+        m.ready();
+        m.requestFocus();
+    }
+
+    /** What is known of a game's files, in a few words. */
+    private String fileState(Games.Game g) {
+        if (BuildConfig.ON_DEVICE && BuildService.running) return "Busy";
+        GameFiles.Result r = files(g);
+        if (r == null) return "Checking\u2026";
+        if (!r.ok) return new File(Games.folder(this), g.exe).isFile() ? "Needs attention" : "Not found";
+        return (r.store.isEmpty() ? "Your" : r.store) + " copy, ready";
+    }
+
+    /** The whole check once more, whatever was known. */
+    private final java.util.Set<Games.Game> looked = new java.util.HashSet<>();
+    private void checkAgain(Games.Game g) {
+        if (checking || BuildConfig.ON_DEVICE && BuildService.running) return;
+        getSharedPreferences("files", MODE_PRIVATE).edit().remove(g.lib).apply();
+        checked.remove(g);
+        looked.add(g);
+        files(g);
+    }
+
+    /** The open source parts, then their licences in full where the app carries them. */
+    private String credits() {
+        StringBuilder s = new StringBuilder("#FINAL FANTASY X / X-2\n\u00A9 SQUARE ENIX. This app has none of the game's files: it runs your own copy.\n\n#Free software in this app\n"
+                + "pcrecomp - MIT\nSDL2 - zlib licence\nlibvpx, libogg, libvorbis - BSD\nJavaSteam - MIT\nProtocol Buffers - BSD\n"
+                + "Bouncy Castle - Bouncy Castle licence (MIT style)\nZXing, Kotlin and its coroutines, Ktor, OkHttp, Okio, Apache Commons - Apache 2.0\n");
+        try (java.io.InputStream in = getAssets().open("licenses.txt")) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+            s.append("LLVM, clang and lld, Python and the smaller parts they need: below\n\n#Licences\n").append(new String(o.toByteArray(), StandardCharsets.UTF_8)
+                    .replaceAll("={20,}\\n(.*)\\n={20,}", "#$1"));
+        } catch (java.io.IOException e) { /* an app without the build tools has no such file */ }
+        return s.toString();
+    }
+
+    private boolean asking, fromOptions;   /* fromOptions: Back in the achievements returns to the menu */
+
+    /** Send to Steam, on or off; on asks Steam first, and shows what it would unlock. */
+    private void sendToSteam(boolean on) {
+        if (!on) { SteamLink.sending(this, false); build(); return; }
+        if (asking) return;
+        asking = true;
+        new Thread(() -> {
+            try {
+                SteamLink.Look l = SteamLink.sync(getApplicationContext(), false);
+                runOnUiThread(() -> { asking = false; askSend(l); });
+            } catch (SteamLink.Problem e) { runOnUiThread(() -> { asking = false; steamSays(e.getMessage()); }); }
+            catch (Throwable e) { runOnUiThread(() -> { asking = false; steamSays("Something went wrong talking to Steam"); }); }
+        }).start();
+    }
+
+    /** The Achievements page: a button for each game, its list on the right. */
+    private boolean awards;
+    private Games.Game awardsOf = Games.FFX;
+
+    /* Steam: signing in shows a code in the list's place; steamGo counts, so a closed page's thread stops */
+    private boolean steamCode;
+    private int steamGo;
+
+    private void steamButtons(LinearLayout panel) {
+        String who = SteamLink.account(this);
+        Button b = optionButton();
+        panel.addView(b);
+        if (who.isEmpty()) {
+            b.setText(steamCode ? "Cancel signing in" : "Sign in to Steam");
+            b.setOnClickListener(v -> { steamGo++; steamCode = !steamCode; build(); });
+            return;
+        }
+        b.setText("Send to Steam:  " + (SteamLink.sending(this) ? "On" : "Off"));
+        b.setOnClickListener(v -> {
+            if (!SteamLink.sending(this)) { b.setEnabled(false); b.setText("Asking Steam\u2026"); }
+            sendToSteam(!SteamLink.sending(this));
+        });
+        Button out = optionButton();
+        out.setText("Sign out of Steam");
+        out.setOnClickListener(v -> { SteamLink.signOut(this); build(); });
+        panel.addView(out);
+    }
+
+    private void steamSays(String what) {
+        if (isFinishing() || isDestroyed()) return;
+        steamCode = false;
+        build();
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Steam").setMessage(what).setPositiveButton("OK", null).show();
+    }
+
+    /** Before the first send: what it would unlock on the account. */
+    private void askSend(SteamLink.Look l) {
+        if (isFinishing() || isDestroyed()) return;
+        StringBuilder s = new StringBuilder("Steam already has " + l.onSteam.size() + " of these.\n\n");
+        if (l.missing.isEmpty()) s.append("Nothing to send now. From here on, each one you earn is unlocked on your Steam account too.");
+        else {
+            s.append("Turning this on unlocks ").append(l.missing.size()).append(" on your Steam account now. That can't be undone here:\n");
+            for (String n : l.missing) s.append("\n").append(Achievements.byName(n)[1]);
+            s.append("\n\nEach one you earn later is sent too.");
+        }
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Send achievements to Steam?").setMessage(s)
+                .setPositiveButton("Turn on", (d, w) -> { SteamLink.sending(this, true); SteamLink.later(this); build(); })
+                .setNegativeButton("Not now", (d, w) -> build()).setOnCancelListener(d -> build()).show();
+    }
+
+    /** The sign-in code, in the list's place. */
+    private View steamCodePage() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(24), dp(16), dp(24), dp(16));
+        TextView say = text("Open the Steam app on your phone.\nTap Steam Guard, then scan this code.", 18, Color.WHITE);
+        final boolean[][][] sq = { null };
+        View code = new View(this) {
+            final Paint p = new Paint();
+            @Override protected void onDraw(Canvas c) {
+                boolean[][] m = sq[0];
+                c.drawColor(m == null ? Color.rgb(60, 60, 70) : Color.WHITE);
+                if (m == null || m.length == 0) return;
+                p.setColor(Color.BLACK);
+                int n = m.length, k = Math.max(1, getWidth() / (n + 4)), at = (getWidth() - k * n) / 2;
+                for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (m[y][x]) c.drawRect(at + x * k, at + y * k, at + x * k + k, at + y * k + k, p);
+            }
+        };
+        box.addView(say);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(230), dp(230));
+        lp.topMargin = lp.bottomMargin = dp(14);
+        box.addView(code, lp);
+        box.addView(text("Your password is never typed here.\nNothing is sent to Steam until you turn it on.", 15, Color.rgb(222, 226, 236)));
+        final int go = ++steamGo;
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            String[] end = { null };
+            boolean in = false;
+            try { in = SteamLink.signIn(app, m -> runOnUiThread(() -> { sq[0] = m; code.invalidate(); }), () -> go != steamGo); }
+            catch (SteamLink.Problem e) { end[0] = e.getMessage(); }
+            catch (Throwable e) { end[0] = "Something went wrong talking to Steam"; android.util.Log.w("ffx", "steam sign-in", e); }
+            final boolean ok = in;
+            runOnUiThread(() -> {
+                if (go != steamGo || isDestroyed()) return;
+                steamCode = false;
+                if (ok) build(); else steamSays(end[0] == null ? "Signing in stopped" : end[0]);
+            });
+        }, "steam-code").start();
+        return box;
+    }
+
+    private void awards(LinearLayout panel) {
+        TextView head = text("ACHIEVEMENTS", 20, GOLD);
+        head.setLetterSpacing(0.15f);
+        head.setPadding(0, 0, 0, dp(6));
+        panel.addView(head, panel.getChildCount() - 1);
+        for (Games.Game g : Games.ALL) {
+            Button b = frameButton(g.title + "\n" + Achievements.earned(this, g).size() + " of " + Achievements.of(g).length, 17, true);
+            b.setOnClickListener(v -> { awardsOf = g; steamCode = false; steamGo++; build(); });
+            panel.addView(b);
+            if (g == awardsOf) b.post(b::requestFocus);
+        }
+        steamButtons(panel);
+        Button back = optionButton();
+        back.setText("Back");
+        ((LinearLayout.LayoutParams) back.getLayoutParams()).topMargin = dp(18);
+        back.setOnClickListener(v -> onBackPressed());
+        panel.addView(back);
+    }
+
+    /** One game's achievements, the earned ones first (the newest on top). Right on the pad goes to
+     *  the list, and up and down scroll it. */
+    private View awardList() {
+        java.util.Map<String, Long> got = Achievements.earned(this, awardsOf);
+        List<String[]> l = new ArrayList<>(java.util.Arrays.asList(Achievements.of(awardsOf)));
+        l.sort((a, b) -> Long.compare(got.containsKey(b[0]) ? got.get(b[0]) + 1 : 0, got.containsKey(a[0]) ? got.get(a[0]) + 1 : 0));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(14), dp(24), dp(20));
+        for (String[] a : l) {
+            boolean on = got.containsKey(a[0]);
+            LinearLayout one = new LinearLayout(this);
+            one.setOrientation(LinearLayout.VERTICAL);
+            one.setPadding(dp(16), dp(9), dp(16), dp(10));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(on ? Color.argb(225, 58, 44, 20) : Color.argb(205, 16, 18, 34));
+            bg.setCornerRadius(dp(4));
+            bg.setStroke(dp(1.5f), on ? GOLD : BORDER);
+            one.setBackground(bg);
+            LinearLayout top = new LinearLayout(this);
+            TextView name = text(a[1], 19, on ? Color.rgb(255, 226, 150) : Color.WHITE);
+            name.setGravity(Gravity.START);
+            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (on) {
+                long t = got.get(a[0]);
+                top.addView(text(t > 0 ? java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(t * 1000)) : "Earned", 15, GOLD));
+            }
+            one.addView(top);
+            TextView what = text(Achievements.what(a, on), 16, Color.rgb(222, 226, 236));
+            what.setGravity(Gravity.START);
+            one.addView(what);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(8);
+            box.addView(one, lp);
+        }
+        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        s.setFocusable(true);
+        s.addView(box);
+        return s;
+    }
+
+    /** The device\'s Back key in the Options menu goes back to the games. */
+    @Override
+    public void onBackPressed() {
+        if (options && menu != null) { menu.back(); return; }
+        if (awards) { awards = steamCode = false; steamGo++; options = fromOptions; fromOptions = false; build(); return; }
+        super.onBackPressed();
+    }
+
+    private void finishPanel(LinearLayout panel, LinearLayout row, StringBuilder notes, Button first) {
+
+        panel.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+        panel.addView(ornament());
+        TextView foot = text("Your own " + (store.isEmpty() ? "" : store + " ") + "copy, recompiled to run natively\nFINAL FANTASY X / X-2 \u00A9 SQUARE ENIX", 11,
+                Color.rgb(170, 170, 178));
+        foot.setPadding(0, dp(8), 0, 0);
+        panel.addView(foot);
+
+        if (awards) { showBottom(); row.addView(steamCode ? steamCodePage() : awardList(), new LinearLayout.LayoutParams(0, -1, 0.64f)); return; }
+        // the right side: the title, and what is missing if anything is
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setGravity(Gravity.END);
+        side.setPadding(dp(24), dp(40), dp(48), dp(24));
+        row.addView(side, new LinearLayout.LayoutParams(0, -1, 0.64f));
+        TextView title = text("FINAL FANTASY X | X-2", 40, Color.WHITE);
+        title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC));
+        title.setShadowLayer(dp(10), 0, 0, Color.argb(220, 120, 170, 255));
+        title.setGravity(Gravity.END);
+        title.setPadding(0, 0, dp(14), 0);   /* the slanted last letter and its glow reach past the text's width */
+        title.setMaxLines(1);   /* one line: smaller on a narrow screen */
+        title.setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        side.addView(title);
+        TextView sub = text("HD Remaster", 22, Color.rgb(205, 215, 235));
+        sub.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+        sub.setLetterSpacing(0.15f);
+        sub.setGravity(Gravity.END);
+        sub.setPadding(0, 0, dp(14), 0);
+        side.addView(sub);
+        if (notes.length() > 0) {
+            TextView n = text(notes.toString().trim(), 14, Color.rgb(240, 210, 160));
+            n.setGravity(Gravity.END);
+            n.setPadding(0, dp(40), 0, 0);
+            side.addView(n);
+        }
+        if (BuildConfig.ON_DEVICE && BuildService.running) side.addView(progress());
+        card = null;
+        cardX2 = null;
+        showBottom();
+        if ((save != null || savesX2.length > 0) && bottom == null) {   /* no second screen: the selected game's save at the bottom right */
+            side.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+            FrameLayout both = new FrameLayout(this);
+            if (save != null) {
+                card = new StartArt.SaveCard(this, save);
+                ((StartArt.SaveCard) card).show(save, saveIndex, saves.length);
+                both.addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+            }
+            if (savesX2.length > 0) {
+                cardX2 = new StartArt.X2Card(this, savesX2[saveIndexX2], saveIndexX2, savesX2.length, dp(290));
+                cardX2.setAlpha(0f);
+                both.addView(cardX2, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+            }
+            side.addView(both, new LinearLayout.LayoutParams(-2, -2));
+        }
+        if (first != null && !awards) first.requestFocus();
+    }
+
+    // ---------------------------------------------------------------- the public APK: files and builds
+
+    private static final int PICK = 1;
+
+    /** The folder of the user's own copy, chosen in Android's own picker. */
+    private void pickFolder() {
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Your own copy of the game")
+                .setMessage("Copy FINAL FANTASY FFX&FFX-2 HD Remaster from your Steam or GOG install to this device or an SD card first"
+                        + " (FFX.exe, the DLLs, data and magicFiles; about 21 GB for FFX). Then choose that folder. It is only read: the app makes its own copy.")
+                .setPositiveButton("Choose the folder", (d, w) -> {
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK);
+                    } catch (android.content.ActivityNotFoundException e) {
+                        android.widget.Toast.makeText(this, "This device has no folder picker.", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Not now", null).show();
+    }
+
+    @Override
+    protected void onActivityResult(int what, int result, Intent data) {
+        super.onActivityResult(what, result, data);
+        if (what != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
+        getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        BuildService.start(this, BuildService.FOLDER, data.getData().toString());
+        build();
+    }
+
+    private void askBuild(Games.Game g) {
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle((OnDevice.outdated(this, g) ? "Update " : "Build ") + g.title)
+                .setMessage(OnDevice.outdated(this, g) ? "The app was updated and has to put the game together again. Mostly this takes a minute;"
+                        + " after a bigger update, as long as the first time. Your saves are kept."
+                        : "The app now makes the game from your own files. It is done once and takes a while. The device gets warm: keep it plugged in,"
+                        + " with room for air. You can turn the screen off, and a build that is stopped goes on where it was.")
+                .setPositiveButton(OnDevice.outdated(this, g) ? "Update" : "Build", (d, w) -> { BuildService.start(this, BuildService.GAME, g.exe); build(); })
+                .setNegativeButton("Not now", null).show();
+    }
+
+    /** What is being done, a bar and the percent, kept up to date; the screen is built again at the end. */
+    private View progress() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(60), dp(40), 0, 0);
+        TextView what = text("", 20, Color.WHITE), more = text("", 14, Color.rgb(240, 210, 160));
+        what.setGravity(Gravity.END);
+        more.setGravity(Gravity.END);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        box.addView(what);
+        box.addView(bar, new LinearLayout.LayoutParams(-1, dp(24)));
+        box.addView(more);
+        box.post(new Runnable() {
+            @Override public void run() {
+                if (!box.isAttachedToWindow()) return;
+                if (!BuildService.running) { checked.clear(); build(); return; }
+                what.setText(BuildService.title);
+                bar.setProgress(BuildService.thousandths);
+                more.setText(BuildService.text + "   " + BuildService.thousandths / 10 + "%");
+                box.postDelayed(this, 500);
+            }
+        });
+        return box;
+    }
+
+    private static final int[] IDLE = { Color.rgb(58, 58, 64), Color.rgb(20, 20, 24), Color.rgb(12, 12, 16) };
+    private static final int[] LIT = { Color.rgb(96, 74, 38), Color.rgb(48, 34, 16), Color.rgb(18, 14, 10) };
+
+    /** A launcher-style button: a dark frame with a thin border, warm and gold-edged when selected. */
+    private Button frameButton(String label, int sp, boolean enabled) {
+        Button btn = new Button(this);
+        btn.setAllCaps(false);
+        btn.setText(label);
+        btn.setTextSize(sp);
+        btn.setTextColor(TEXT);
+        btn.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
+        btn.setLetterSpacing(0.06f);
+        btn.setShadowLayer(dp(3), 0, 0, Color.BLACK);
+        btn.setStateListAnimator(null);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, IDLE);
+        bg.setCornerRadius(dp(3));
+        bg.setStroke(dp(1.5f), BORDER);
+        btn.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        btn.setLayoutParams(lp);
+        btn.setPadding(dp(12), dp(14), dp(12), dp(14));
+        btn.setOnFocusChangeListener((v, has) -> {
+            bg.setColors(has ? LIT : IDLE);
+            bg.setStroke(dp(has ? 2.5f : 1.5f), has ? GOLD : BORDER);
+        });
+        if (!enabled) { btn.setEnabled(false); btn.setAlpha(0.45f); }
+        return btn;
+    }
+
+    private Button optionButton() {
+        Button btn = frameButton("", 15, true);
+        ((LinearLayout.LayoutParams) btn.getLayoutParams()).topMargin = dp(8);
+        btn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        return btn;
+    }
+
+    /** A thin line that fades out at both ends, with a small diamond in the middle. */
+    private View ornament() {
+        View v = new View(this) {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                float w = getWidth(), h = getHeight(), y = h / 2;
+                p.setShader(new LinearGradient(0, 0, w, 0, new int[] { Color.TRANSPARENT, Color.rgb(190, 190, 200), Color.TRANSPARENT },
+                        null, Shader.TileMode.CLAMP));
+                c.drawRect(0, y - 1, w, y + 1, p);
+                p.setShader(null);
+                p.setColor(Color.rgb(210, 210, 220));
+                android.graphics.Path d = new android.graphics.Path();
+                d.moveTo(w / 2, y - h / 2); d.lineTo(w / 2 + h / 2, y); d.lineTo(w / 2, y + h / 2); d.lineTo(w / 2 - h / 2, y); d.close();
+                c.drawPath(d, p);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(10)));
+        return v;
+    }
+
+    /** Resolution, Textures and Quality (High: 8x anti-aliasing) into the game's GameSetting.ini (both games read it at start).
+     *  Only those lines change. On a first start there is no file: the game would write one in
+     *  Japanese, so it gets one with these lines and the device's language, and fills in the rest. */
+    private void applyGraphics() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        File ini = new File(Games.folder(this), "User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster/GameSetting.ini");
+        try {
+            List<String> out = new ArrayList<>(), in = List.of("Language=" + language(), "Resolution=", "Quality=", "TextureQuality=");
+            File dir = ini.getParentFile();
+            if (ini.isFile()) in = Files.readAllLines(ini.toPath(), StandardCharsets.UTF_8);
+            else if (!dir.isDirectory() && !dir.mkdirs()) return;
+            java.util.Set<String> loud = new java.util.LinkedHashSet<>();
+            for (String k : VOLUMES) if (prefs.contains(k)) loud.add(k);
+            for (String l : in) {
+                String name = l.substring(0, Math.max(0, l.indexOf('=')));
+                if (loud.remove(name)) l = name + "=" + prefs.getInt(name, 100);
+                if (l.startsWith("Resolution=")) l = "Resolution=" + (prefs.getBoolean(HIGH_RES, false) ? "1920*1080" : "1280*720");
+                else if (l.startsWith("Quality=")) l = "Quality=" + (prefs.getBoolean(HIGH_QUALITY, false) ? "VQ_HIGH" : "VQ_LOW");
+                else if (l.startsWith("TextureQuality=")) l = "TextureQuality=" + (prefs.getBoolean(HIGH_TEXTURES, false) ? "TQ_HIGH" : "TQ_LOW");
+                out.add(l);
+            }
+            for (String k : loud) out.add(k + "=" + prefs.getInt(k, 100));
+            Files.write(ini.toPath(), (String.join("\r\n", out) + "\r\n").getBytes(StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) { /* the game keeps its settings */ }
+    }
+
+    /** The device's language as GameSetting.ini names it, or English. */
+    private static String language() {
+        switch (java.util.Locale.getDefault().getLanguage()) {
+            case "ja": return "jp";
+            case "fr": return "fr";
+            case "de": return "de";
+            case "it": return "it";
+            case "es": return "es";
+            case "ko": return "kr";
+            case "zh": return "ch";
+            default: return "en";
+        }
+    }
+
+    /** Start a game; for FFX, slot >= 0 loads that save (0 is ffx_000) straight from the title. */
+    private void play(Games.Game g, int slot) {
+        applyGraphics();
+        startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_EXE, g.exe)
+                .putExtra(GameActivity.EXTRA_CONTINUE, slot));
+    }
+
+    private TextView text(String s, int sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+}

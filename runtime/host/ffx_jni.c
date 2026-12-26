@@ -1,0 +1,105 @@
+/* Calls from the app's Java side into the running game (Android only). */
+#ifdef __ANDROID__
+#include <jni.h>
+#include <stddef.h>
+
+extern volatile float g_ffx_fps;   /* d3d11/vk.c */
+
+/* GameActivity's FPS readout: frames shown per second, 0 before the first */
+JNIEXPORT jfloat JNICALL Java_com_ffxthor_game_GameActivity_nativeFps(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+    return g_ffx_fps;
+}
+
+extern volatile int ffx_turbo_shown;   /* ffx_turbo.c */
+
+/* ... and whether Turbo is on and in effect (the readout's badge) */
+JNIEXPORT jboolean JNICALL Java_com_ffxthor_game_GameActivity_nativeTurbo(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+    return ffx_turbo_shown ? JNI_TRUE : JNI_FALSE;
+}
+
+/* ... and the achievements earned since the game started: the k-th one's Steam name, or null */
+int ffx_ach_new(int k, char *out, size_t cap);   /* ffx_steam.c */
+JNIEXPORT jstring JNICALL Java_com_ffxthor_game_GameActivity_nativeEarned(JNIEnv *env, jclass cls, jint k) {
+    (void)cls;
+    char id[64];
+    return ffx_ach_new(k, id, sizeof id) ? (*env)->NewStringUTF(env, id) : NULL;
+}
+size_t ffx_hud_snapshot(char *buf, size_t cap);          /* ffx_hud.c */
+int ffx_hud_item_name(int id, char *out, size_t cap);
+
+/* BattlePanel (the bottom screen): the battle as one JSON line, or null */
+JNIEXPORT jstring JNICALL Java_com_ffxthor_game_BattlePanel_nativeSnapshot(JNIEnv *env, jclass cls) {
+    (void)cls;
+    static char buf[16384];   /* the UI thread's only */
+    return ffx_hud_snapshot(buf, sizeof buf) ? (*env)->NewStringUTF(env, buf) : NULL;
+}
+
+/* ... whether anything changed since, and the ATB gauges (11 of them) */
+int ffx_hud_pulse(int *gauge);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativePulse(JNIEnv *env, jclass cls, jintArray gauges) {
+    (void)cls;
+    int g[11];
+    int h = ffx_hud_pulse(g);
+    (*env)->SetIntArrayRegion(env, gauges, 0, 11, (const jint *)g);
+    return h;
+}
+
+/* ... whose abilities it shows, of FFX-2's */
+void ffx_hud_x2_look(int who, int job);
+JNIEXPORT void JNICALL Java_com_ffxthor_game_BattlePanel_nativeX2Look(JNIEnv *env, jclass cls, jint who, jint job) {
+    (void)env, (void)cls;
+    ffx_hud_x2_look(who, job);
+}
+
+/* ... and the ability to learn next, chosen on the panel */
+int ffx_hud_x2_learn(int who, int job, int id);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeX2Learn(JNIEnv *env, jclass cls, jint who, jint job, jint id) {
+    (void)env, (void)cls;
+    return ffx_hud_x2_learn(who, job, id);
+}
+
+/* ... and what is on the garment grids */
+int ffx_hud_x2_grids(unsigned char *out, int n);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeX2Grids(JNIEnv *env, jclass cls, jbyteArray out) {
+    (void)cls;
+    unsigned char b[64 * 16 + 3 * 64];
+    if ((*env)->GetArrayLength(env, out) != (jsize)sizeof b || !ffx_hud_x2_grids(b, sizeof b)) return 0;
+    (*env)->SetByteArrayRegion(env, out, 0, sizeof b, (const jbyte *)b);
+    return 1;
+}
+
+/* ... a dressphere change asked for by touch, and how it goes (ffx_change.c) */
+int ffx_change_ask(int who, int grid, int from, int to, int job, int dir, int kind);
+int ffx_change_state(void);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeX2Change(JNIEnv *env, jclass cls, jint who, jint grid, jint from, jint to, jint job, jint dir, jint kind) {
+    (void)env, (void)cls;
+    return ffx_change_ask(who, grid, from, to, job, dir, kind);
+}
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeX2Changing(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+    return ffx_change_state();
+}
+
+/* ... and FFX-2's story points */
+int ffx_hud_x2_story(const int *id, unsigned char *got, int n);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeStory(JNIEnv *env, jclass cls, jintArray ids, jbyteArray got) {
+    (void)cls;
+    int id[600];
+    unsigned char g[600] = { 0 };
+    jsize n = (*env)->GetArrayLength(env, ids);
+    if (n > 600 || (*env)->GetArrayLength(env, got) < n) return 0;
+    (*env)->GetIntArrayRegion(env, ids, 0, n, (jint *)id);
+    int r = ffx_hud_x2_story(id, g, n);
+    (*env)->SetByteArrayRegion(env, got, 0, n, (const jbyte *)g);
+    return r;
+}
+
+/* ... and an item's name, or null */
+JNIEXPORT jstring JNICALL Java_com_ffxthor_game_BattlePanel_nativeItemName(JNIEnv *env, jclass cls, jint id) {
+    (void)cls;
+    char name[64];
+    return ffx_hud_item_name(id, name, sizeof name) ? (*env)->NewStringUTF(env, name) : NULL;
+}
+#endif

@@ -1,0 +1,17 @@
+diff --git a/tools/lift/translator.py b/tools/lift/translator.py
+index 394e89d..520e5c2 100644
+--- a/tools/lift/translator.py
++++ b/tools/lift/translator.py
+@@ -92,7 +92,11 @@ def generate_recomp_files(functions: dict, iat_map: dict, output_dir: str,
+     """
+     os.makedirs(output_dir, exist_ok=True)
+ 
+-    lifter = Lifter(iat_map=iat_map, func_names=func_names or {})
++    # lifted: every function this run emits (recomp_funcs.h declares exactly these). A direct
++    # call to anything else is data decoded as code (FFX.exe has `call 0C4031FF0h` at 0x411CCC):
++    # it becomes RECOMP_ICALL, which reports the address if it is ever reached, instead of a
++    # call to an undeclared sub_ that stops the compile.
++    lifter = Lifter(iat_map=iat_map, func_names=func_names or {}, lifted=set(functions.keys()))
+     lifter.entries = set(functions.keys())   # every function's entry (lift32's `push x; jmp y`)
+ 
+     sorted_funcs = sorted(functions.values(), key=lambda f: f.address)

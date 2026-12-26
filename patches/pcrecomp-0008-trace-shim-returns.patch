@@ -1,0 +1,16 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index e2db705..97c94fc 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -349,6 +349,11 @@ static void shim_entry(void) {
+     if (g_waiters) hle_yield();
+     g_last_import_va = g_shim[i].va;                     /* again: the thread that ran meanwhile set its own */
+     g_cur_import = g_shim[i].name;
++    if (win32hle_trace > 1) {                              /* HLE trace level 2: each shim's eax too */
++        g_shim[i].fn();
++        fprintf(stderr, "[hle]   %s -> %08X\n", g_shim[i].name, g_eax);
++        return;
++    }
+     if (!(hle_shim_timing && t_is_main)) { g_shim[i].fn(); return; }
+     int outer = hle_in_shim_main;
+     hle_in_shim_main = (int)i;

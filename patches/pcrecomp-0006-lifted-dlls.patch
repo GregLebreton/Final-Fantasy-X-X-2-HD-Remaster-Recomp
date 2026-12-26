@@ -1,0 +1,81 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 3a536fd..e2db705 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -251,8 +251,9 @@ recomp_func_t recomp_lookup(uint32_t va) {
+         if (m == va) return recomp_dispatch_table[mid].func;
+         if (m < va) lo = mid + 1; else hi = mid;
+     }
+-    return NULL;
++    return hle_lookup_more ? hle_lookup_more(va) : NULL;
+ }
++recomp_func_t (*hle_lookup_more)(uint32_t va);
+ recomp_func_t recomp_lookup_manual(uint32_t va) { (void)va; return NULL; }
+ 
+ /* --------------------------------------------------------- shim registry
+diff --git a/runtime/win32hle/pe_loader.c b/runtime/win32hle/pe_loader.c
+index e94ab18..8f2b114 100644
+--- a/runtime/win32hle/pe_loader.c
++++ b/runtime/win32hle/pe_loader.c
+@@ -49,11 +49,12 @@ void recomp_pe_relocate(uint32_t base, uint32_t reloc_rva, uint32_t reloc_size,
+     }
+ }
+ 
+-static int pe_map_at(const char *path, pe_image *img, int anywhere);
+-int recomp_pe_map(const char *path, pe_image *img)     { return pe_map_at(path, img, 0); }
+-int recomp_pe_map_any(const char *path, pe_image *img) { return pe_map_at(path, img, 1); }
++static int pe_map_at(const char *path, pe_image *img, int anywhere, uint32_t want);
++int recomp_pe_map(const char *path, pe_image *img)     { return pe_map_at(path, img, 0, 0); }
++int recomp_pe_map_any(const char *path, pe_image *img) { return pe_map_at(path, img, 1, 0); }
++int recomp_pe_map_base(const char *path, uint32_t base, pe_image *img) { return pe_map_at(path, img, 0, base); }
+ 
+-static int pe_map_at(const char *path, pe_image *img, int anywhere) {
++static int pe_map_at(const char *path, pe_image *img, int anywhere, uint32_t want) {
+     size_t flen;
+     uint8_t *file = slurp(path, &flen);
+     if (!file) { fprintf(stderr, "[pe] cannot read %s\n", path); return 1; }
+@@ -73,10 +74,11 @@ static int pe_map_at(const char *path, pe_image *img, int anywhere) {
+      * lands. A range already in use (on a flat host, its heap or a library)
+      * fails the map instead of being silently replaced under it. A DLL
+      * (anywhere) goes wherever there is room and is relocated. */
+-    uint32_t base = hle_vm_reserve(anywhere ? 0 : image_base, span);
+-    if (!base || (!anywhere && base != image_base)) {
++    uint32_t at = want ? want : image_base;   /* recomp_pe_map_base: a base of the host's choosing */
++    uint32_t base = hle_vm_reserve(anywhere ? 0 : at, span);
++    if (!base || (!anywhere && base != at)) {
+         if (base) hle_vm_release(base, span);
+-        free(file); fprintf(stderr, "[pe] map @ 0x%08X failed (the range is in use)\n", image_base); return 1;
++        free(file); fprintf(stderr, "[pe] map @ 0x%08X failed (the range is in use)\n", at); return 1;
+     }
+ 
+     /* headers, then each section's raw data (the rest of VirtualSize is the
+diff --git a/runtime/win32hle/pe_loader.h b/runtime/win32hle/pe_loader.h
+index ddcba40..4ef9bd2 100644
+--- a/runtime/win32hle/pe_loader.h
++++ b/runtime/win32hle/pe_loader.h
+@@ -24,6 +24,9 @@ int recomp_pe_map(const char *path, pe_image *img);
+ 
+ /* Map `path` wherever there is room and relocate it there: a DLL. */
+ int recomp_pe_map_any(const char *path, pe_image *img);
++/* Map `path` at `base` and relocate it there: a DLL whose code was lifted from a copy
++ * rebased to that address (tools/pe/rebase.py), so its lifted code finds itself. */
++int recomp_pe_map_base(const char *path, uint32_t base, pe_image *img);
+ 
+ /* Walk the import directory and write each IAT slot's resolved address, using
+  * resolve(name) (hle_resolve for win32hle). Returns the count left unresolved. */
+diff --git a/runtime/win32hle/win32hle.h b/runtime/win32hle/win32hle.h
+index 240ed24..8b568a5 100644
+--- a/runtime/win32hle/win32hle.h
++++ b/runtime/win32hle/win32hle.h
+@@ -316,7 +316,10 @@ extern const win32hle_shim win32hle_winmm[];
+ extern const win32hle_shim win32hle_lz32[];          /* LZOpenFileA & co: SZDD expanded in memory (lz32.c) */
+ extern const win32hle_shim win32hle_wsock32[];        /* by name and by ordinal */
+ extern void (*hle_ws_broadcast_hook)(int fd, const void *buf, uint32_t len, unsigned port);   /* after a guest's broadcast sendto */
+-void hle_ws_poll(void);                                /* the pump: WSAAsyncSelect notifications */
++void hle_ws_poll(void);
++/* Lifted code outside the main image (a host that lifted the game's own DLLs, each
++ * with a dispatch table of its own): asked for a VA the main table does not hold. */
++extern recomp_func_t (*hle_lookup_more)(uint32_t va);                                /* the pump: WSAAsyncSelect notifications */
+ extern const win32hle_shim win32hle_ole32[];          /* OLE32 + OLEAUT32 */
+ extern const win32hle_shim win32hle_storage[];        /* structured storage: compound files */
+ extern const win32hle_shim win32hle_dsound[];         /* DirectSound on SDL audio (dsound.c) */

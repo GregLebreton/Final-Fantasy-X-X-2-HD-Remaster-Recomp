@@ -1,0 +1,122 @@
+diff --git a/runtime/win32hle/kernel32.c b/runtime/win32hle/kernel32.c
+index 8ce372a..2ae4bb8 100644
+--- a/runtime/win32hle/kernel32.c
++++ b/runtime/win32hle/kernel32.c
+@@ -345,16 +345,44 @@ static void k_DeleteCriticalSection(void) { RETV(1); }
+ typedef struct { pthread_mutex_t mx; pthread_cond_t cv; volatile unsigned gen; volatile int waiters; } sigch;
+ static sigch g_sig = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
+ static sigch g_sig_cs = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
+-#define g_sig_gen g_sig.gen
++/* The change is counted before the waiters are read, and a waiter counts itself before it reads
++ * the change (both with a full barrier between): so either the signal sees the waiter and wakes
++ * it, or the waiter sees the change and does not sleep. (Reading the waiters first, as before, let
++ * a wait that began between the two sleep through the signal until its cap, up to 20 ms.) */
+ static void ch_signal(sigch *c) {
++    __sync_fetch_and_add(&c->gen, 1);
+     __sync_synchronize();
+-    if (!c->waiters) { __sync_fetch_and_add(&c->gen, 1); return; }
++    if (!c->waiters) return;
+     pthread_mutex_lock(&c->mx);
+-    c->gen++;
+     pthread_cond_broadcast(&c->cv);
+     pthread_mutex_unlock(&c->mx);
+ }
+-void hle_signal_any(void) { ch_signal(&g_sig); }
++/* One channel an object, by its handle (a few objects share one), so releasing a semaphore or
++ * setting an event wakes the threads waiting on it, not every waiting thread: FFX keeps a dozen
++ * worker threads waiting for jobs, and each signal woke all of them to look and sleep again, a
++ * system call and a dozen thread switches a signal (a tenth of the game thread's time on the Thor,
++ * in the kernel). A wait on one object sleeps on its channel; a wait on several on g_sig, which
++ * every object's signal also counts on. */
++#define OBJ_CHANNELS 64
++static sigch g_obj_ch[OBJ_CHANNELS];
++static pthread_once_t g_obj_once = PTHREAD_ONCE_INIT;
++static void obj_ch_init(void) {
++    for (int i = 0; i < OBJ_CHANNELS; i++) {
++        pthread_mutex_init(&g_obj_ch[i].mx, NULL);
++        pthread_cond_init(&g_obj_ch[i].cv, NULL);
++    }
++}
++static sigch *obj_ch(uint32_t h) {
++    pthread_once(&g_obj_once, obj_ch_init);
++    return &g_obj_ch[(h * 2654435761u) >> 26];
++}
++static void signal_obj(uint32_t h) { ch_signal(obj_ch(h)); ch_signal(&g_sig); }
++/* Anything a waiter of any object could want (a thread ended, a handle closed): every channel */
++void hle_signal_any(void) {
++    pthread_once(&g_obj_once, obj_ch_init);
++    for (int i = 0; i < OBJ_CHANNELS; i++) ch_signal(&g_obj_ch[i]);
++    ch_signal(&g_sig);
++}
+ static void ch_wait(sigch *c, unsigned gen, uint32_t ms) {
+     struct timespec ts;
+     clock_gettime(CLOCK_REALTIME, &ts);
+@@ -362,14 +390,13 @@ static void ch_wait(sigch *c, unsigned gen, uint32_t ms) {
+     ts.tv_nsec += (long)(ms % 1000) * 1000000L;
+     if (ts.tv_nsec >= 1000000000L) ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+     pthread_mutex_lock(&c->mx);
+-    c->waiters++;
++    __sync_fetch_and_add(&c->waiters, 1);
+     __sync_synchronize();
+     while (c->gen == gen)
+         if (pthread_cond_timedwait(&c->cv, &c->mx, &ts)) break;
+-    c->waiters--;
++    __sync_fetch_and_sub(&c->waiters, 1);
+     pthread_mutex_unlock(&c->mx);
+ }
+-static void wait_change(unsigned gen, uint32_t ms) { ch_wait(&g_sig, gen, ms); }
+ void hle_enter_cs(uint32_t cs) {
+     uint32_t me = hle_thread_id();
+     while (CS_OWNER(cs) && CS_OWNER(cs) != me) {
+@@ -434,9 +461,9 @@ static void k_CreateEventA(void) {                       /* (sa, manual, initial
+     g_last_error = 0;
+     RET(h, 4);
+ }
+-void hle_set_event(uint32_t h) { hevent *e = (hevent *)hle_handle_obj(h, HLE_H_EVENT); if (e) e->signaled = 1, hle_signal_any(); }
++void hle_set_event(uint32_t h) { hevent *e = (hevent *)hle_handle_obj(h, HLE_H_EVENT); if (e) e->signaled = 1, signal_obj(h); }
+ static void k_OpenEventA(void) { uint32_t h = named_find(ASTR(2)); if (!h) g_last_error = 2; RET(h, 3); }
+-static void k_SetEvent(void)   { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 1, hle_signal_any(); RET(e ? 1u : 0u, 1); }
++static void k_SetEvent(void)   { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 1, signal_obj(A32(0)); RET(e ? 1u : 0u, 1); }
+ static void k_ResetEvent(void) { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 0; RET(e ? 1u : 0u, 1); }
+ static void k_PulseEvent(void) { hevent *e = (hevent *)hle_handle_obj(A32(0), HLE_H_EVENT); if (e) e->signaled = 0; RET(e ? 1u : 0u, 1); }
+ 
+@@ -460,7 +487,7 @@ static void k_OpenMutexA(void) {                         /* (access, inherit, na
+ static void k_ReleaseMutex(void) {
+     hmutex *m = (hmutex *)hle_handle_obj(A32(0), HLE_H_MUTEX);
+     if (!m || m->owner != hle_thread_id()) { g_last_error = 288u; RET(0, 1); }   /* ERROR_NOT_OWNER */
+-    if (--m->count == 0) m->owner = 0, hle_signal_any();
++    if (--m->count == 0) m->owner = 0, signal_obj(A32(0));
+     RET(1, 1);
+ }
+ static void k_CreateSemaphoreA(void) {                   /* (sa, initial, max, name) */
+@@ -474,7 +501,7 @@ static void k_ReleaseSemaphore(void) {
+     if (A32(2)) MEM32(A32(2)) = (uint32_t)s->count;
+     s->count += (int32_t)A32(1);
+     if (s->count > s->max) s->count = s->max;
+-    hle_signal_any();
++    signal_obj(A32(0));
+     RET(1, 3);
+ }
+ 
+@@ -534,8 +561,9 @@ static int may_be_ready(int n, const uint32_t *h, int all) {
+  * the first poll is invalid. */
+ uint32_t hle_wait(int n, const uint32_t *h, int all, uint32_t timeout) {
+     uint32_t start = ticks_ms();
++    sigch *ch = n == 1 ? obj_ch(h[0]) : &g_sig;          /* one object: its own channel */
+     for (int first = 1;; first = 0) {
+-        unsigned gen = g_sig_gen;                      /* before looking: a change after it wakes the wait */
++        unsigned gen = ch->gen;                        /* before looking: a change after it wakes the wait */
+         if (all) {
+             int ready = 1;
+             for (int i = 0; i < n; i++) { int r = try_take(h[i]); if (r < 0) return WAIT_FAILED; if (!r) { ready = 0; break; } }
+@@ -558,8 +586,8 @@ uint32_t hle_wait(int n, const uint32_t *h, int all, uint32_t timeout) {
+         for (;;) {
+             uint32_t now = ticks_ms() - start, left = timeout == INFINITE ? cap : (now < timeout ? timeout - now : 0);
+             if (!left) break;
+-            wait_change(gen, left < cap ? left : cap);
+-            gen = g_sig_gen;
++            ch_wait(ch, gen, left < cap ? left : cap);
++            gen = ch->gen;
+             if (may_be_ready(n, h, all) || (timeout == INFINITE && ticks_ms() - start >= 100)) break;
+         }
+         hle_block_end();

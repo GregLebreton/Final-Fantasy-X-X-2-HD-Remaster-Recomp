@@ -1,0 +1,38 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 97c94fc..880e055 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -344,11 +344,21 @@ uint64_t hle_ticks_ns(uint64_t d) {
+     return m ? (d >> 32) * m + (((d & 0xFFFFFFFFu) * m) >> 32) : d;
+ #endif
+ }
++int hle_regcheck;                                         /* set by a host: see shim_entry */
+ static void shim_entry(void) {
+     uint32_t i = g_pending_shim;
+     if (g_waiters) hle_yield();
+     g_last_import_va = g_shim[i].va;                     /* again: the thread that ran meanwhile set its own */
+     g_cur_import = g_shim[i].name;
++    if (hle_regcheck) {                                    /* HLE_REGCHECK: a shim that changes ebx/esi/edi/ebp */
++        uint32_t b = g_ebx, si = g_esi, di = g_edi, bp = g_ebp;
++        const char *name = g_shim[i].name;
++        g_shim[i].fn();
++        if (b != g_ebx || si != g_esi || di != g_edi || bp != g_ebp)
++            fprintf(stderr, "[hle] %s changed preserved registers: ebx %08X->%08X esi %08X->%08X edi %08X->%08X ebp %08X->%08X\n",
++                    name, b, g_ebx, si, g_esi, di, g_edi, bp, g_ebp);
++        return;
++    }
+     if (win32hle_trace > 1) {                              /* HLE trace level 2: each shim's eax too */
+         g_shim[i].fn();
+         fprintf(stderr, "[hle]   %s -> %08X\n", g_shim[i].name, g_eax);
+diff --git a/runtime/win32hle/win32hle.h b/runtime/win32hle/win32hle.h
+index 8b568a5..bdb73d2 100644
+--- a/runtime/win32hle/win32hle.h
++++ b/runtime/win32hle/win32hle.h
+@@ -199,6 +199,7 @@ extern void (*hle_cursor_hook)(int x, int y);                          /* the gu
+  * (hle_screen_gl_picture: source size, then the rectangle in drawable
+  * pixels), so the mouse maps onto the game's coordinates. */
+ extern int hle_screen_gl;
++extern int hle_regcheck;                 /* shims that change ebx/esi/edi/ebp are named */
+ struct SDL_Window *hle_screen_sdl_window(void);
+ void hle_screen_gl_picture(int src_w, int src_h, int x, int y, int w, int h);
+ /* A cursor from the guest's resources (LoadCursorA), 32x32 monochrome, rows top-down. */

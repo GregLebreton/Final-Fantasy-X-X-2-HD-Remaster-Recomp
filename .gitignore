@@ -1,0 +1,18 @@
+# Anything produced from the user's game files: never committed or shared.
+gen/
+out/
+# Build output (also this project's patched copy of pcrecomp, build/pcrecomp)
+build/
+*.o
+*.obj
+__pycache__/
+.venv/
+local.properties
+.gradle/
+# Other projects' sources, as they are: libvpx, ogg and vorbis (docs/building notes in tools/build_vpx.sh)
+third_party/
+*.apk
+*.so
+*.keystore
+*.jks
+signing.properties

@@ -1,0 +1,17 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index 90bd061..96570ed 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -398,7 +398,11 @@ uint64_t hle_ticks_ns(uint64_t d) {
+ int hle_regcheck;                                         /* set by a host: see shim_entry */
+ static void shim_entry(void) {
+     uint32_t i = g_pending_shim;
+-    if (g_waiters && slice_over()) hle_yield();
++    /* Every eighth import looks at the clock: reading the counter stalls an Arm core for tens of
++     * cycles, and at every import of a waited-for thread that was 4% of all of FFX's CPU time. A
++     * turn is 2 ms and a frame has thousands of imports, so the hand-over is hardly later. */
++    static unsigned looks;                                 /* the machine's holder only */
++    if (g_waiters && !(++looks & 7) && slice_over()) hle_yield();
+     g_last_import_va = g_shim[i].va;                     /* again: the thread that ran meanwhile set its own */
+     g_cur_import = g_shim[i].name;
+     if (hle_regcheck) {                                    /* HLE_REGCHECK: a shim that changes ebx/esi/edi/ebp */

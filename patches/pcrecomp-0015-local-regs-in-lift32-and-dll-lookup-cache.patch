@@ -1,0 +1,66 @@
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index fdc3684..565e1b3 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -268,24 +268,26 @@ void hle_yield(void) {
+  * recomp_lookup searches the generated dispatch table (declared extern in
+  * recomp_types.h; defined by the lifted program, or the selftest). */
+ /* A direct-mapped cache in front of the table's binary search (17 steps over FFX's 90,000
+- * functions, most of them cache misses: 8% of its render thread on the Thor). Only the table's
+- * own answers are kept: hle_lookup_more's can change as a host loads and frees modules. Lifted
++ * functions, most of them cache misses: 8% of its render thread on the Thor). hle_lookup_more's
++ * answers are kept too (a call into a lifted DLL missed the cache and searched twice: 9 to 15% of
++ * FFX's threads), under hle_lookup_gen, which a host bumps when it loads or frees a module. Lifted
+  * code runs under the machine, so one thread uses the cache at a time. */
+ #define LOOKUP_CACHE (1u << 14)
+-static struct { uint32_t va; recomp_func_t fn; } g_lookup_cache[LOOKUP_CACHE];
++static struct { uint32_t va, gen; recomp_func_t fn; } g_lookup_cache[LOOKUP_CACHE];
++volatile uint32_t hle_lookup_gen = 1;
+ recomp_func_t recomp_lookup(uint32_t va) {
+-    uint32_t h = (va ^ (va >> 14)) & (LOOKUP_CACHE - 1);
+-    if (g_lookup_cache[h].va == va && g_lookup_cache[h].fn) return g_lookup_cache[h].fn;
++    uint32_t h = (va ^ (va >> 14)) & (LOOKUP_CACHE - 1), gen = hle_lookup_gen;
++    if (g_lookup_cache[h].va == va && g_lookup_cache[h].gen == gen && g_lookup_cache[h].fn) return g_lookup_cache[h].fn;
++    recomp_func_t fn = NULL;
+     uint32_t lo = 0, hi = recomp_dispatch_count;
+     while (lo < hi) {
+         uint32_t mid = lo + (hi - lo) / 2, m = recomp_dispatch_table[mid].address;
+-        if (m == va) {
+-            g_lookup_cache[h].va = va, g_lookup_cache[h].fn = recomp_dispatch_table[mid].func;
+-            return recomp_dispatch_table[mid].func;
+-        }
++        if (m == va) { fn = recomp_dispatch_table[mid].func; break; }
+         if (m < va) lo = mid + 1; else hi = mid;
+     }
+-    return hle_lookup_more ? hle_lookup_more(va) : NULL;
++    if (!fn && hle_lookup_more) fn = hle_lookup_more(va);
++    if (fn) g_lookup_cache[h].va = va, g_lookup_cache[h].gen = gen, g_lookup_cache[h].fn = fn;
++    return fn;
+ }
+ recomp_func_t (*hle_lookup_more)(uint32_t va);
+ recomp_func_t recomp_lookup_manual(uint32_t va) { (void)va; return NULL; }
+diff --git a/tools/lift/lift32.py b/tools/lift/lift32.py
+index 32717e5..17b3415 100644
+--- a/tools/lift/lift32.py
++++ b/tools/lift/lift32.py
+@@ -2630,6 +2630,7 @@ class Lifter:
+         # Records the VA of the function currently running, so a crash names it.
+         # A plain global store; the ring-buffer half only exists under -DRECOMP_TRACE.
+         lines.append(f"    RECOMP_ENTER(0x{func.address:08X}u);")
++        lines.append('    RECOMP_REGS_LOCALS')   # empty unless RECOMP_LOCAL_REGS (generate.py's too)
+         lines.append(f"")
+ 
+         _ins = [i for b in func.blocks.values() for i in b.instructions]
+@@ -2694,5 +2695,11 @@ class Lifter:
+             lines.extend(block_lines)
+             lines.append("")
+ 
++        # With RECOMP_LOCAL_REGS every exit writes the registers back (the macro is empty
++        # otherwise), a body that runs off its closing brace included, and x87 slots go through
++        # _ST(i)/_STI(i): the ring's st(i), or under RECOMP_X87_LOCAL a local. As generate.py.
++        lines.append("    RECOMP_REGS_OUT();")
+         lines.append("}")
+-        return '\n'.join(lines)
++        out = re.sub(r'\breturn;', '{ RECOMP_REGS_OUT(); return; }', '\n'.join(lines))
++        out = re.sub(r'(?<![\w])_st\[(\d+)\]', r'_ST(\1)', out)
++        return re.sub(r'(?<![\w])g_st_i64\[(\d+)\]', r'_STI(\1)', out)

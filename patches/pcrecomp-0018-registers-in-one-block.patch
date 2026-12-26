@@ -1,0 +1,130 @@
+diff --git a/runtime/recomp32/recomp_types.h b/runtime/recomp32/recomp_types.h
+index 6ca0a2b..aad020c 100644
+--- a/runtime/recomp32/recomp_types.h
++++ b/runtime/recomp32/recomp_types.h
+@@ -14,6 +14,13 @@
+ #define RECOMP_HOSTDATA __declspec(dllimport)   /* a part DLL: the data is the host exe's */
+ #elif defined(_MSC_VER) && defined(RECOMP_PARTS)
+ #define RECOMP_HOSTDATA __declspec(dllexport)   /* the host of part DLLs (uninitialised globals escape export-all) */
++#elif defined(RECOMP_REG_FILE)
++/* RECOMP_REG_FILE: one library holds the lifted code and the runtime (compile everything in it
++ * with the same setting). In a shared library every use of an extern variable otherwise goes
++ * through the address table (a load to find it, then the load itself), as another library could
++ * replace it; hidden, its address is computed. The registers, the returned flags and g_cur_func
++ * also share one cache line (g_rf), so a call's hand-over is paired stores off one base. */
++#define RECOMP_HOSTDATA __attribute__((visibility("hidden")))
+ #else
+ #define RECOMP_HOSTDATA
+ #endif
+@@ -48,7 +55,28 @@ static inline uint64_t __rdtsc(void) {
+  * ============================================================ */
+ 
+ /* Volatile (caller-saved) registers */
++#ifdef RECOMP_REG_FILE
++typedef struct {
++    uint32_t r_eax, r_ecx, r_edx, r_ebx, r_esp, r_esi, r_edi, r_ebp;
++    uint32_t flag_k, flag_a, flag_b, flag_cf, cur_func;
++} __attribute__((aligned(64))) recomp_reg_file_t;
++extern RECOMP_HOSTDATA recomp_reg_file_t g_rf;
++#define g_eax g_rf.r_eax
++#define g_ecx g_rf.r_ecx
++#define g_edx g_rf.r_edx
++#define g_ebx g_rf.r_ebx
++#define g_esp g_rf.r_esp
++#define g_esi g_rf.r_esi
++#define g_edi g_rf.r_edi
++#define g_ebp g_rf.r_ebp
++#define g_flag_k g_rf.flag_k
++#define g_flag_a g_rf.flag_a
++#define g_flag_b g_rf.flag_b
++#define g_flag_cf g_rf.flag_cf
++#define g_cur_func g_rf.cur_func
++#else
+ extern RECOMP_HOSTDATA uint32_t g_eax, g_ecx, g_edx, g_esp;
++#endif
+ 
+ /* Callee-saved registers (also global for implicit parameter passing).
+  * ebp is global too, not a per-function local: MSVC's __EH_prolog sets its
+@@ -56,7 +84,9 @@ extern RECOMP_HOSTDATA uint32_t g_eax, g_ecx, g_edx, g_esp;
+  * would discard it and every C++ EH function would then address off zero.
+  * Real x86 has one ebp; FPO functions that never touch it simply pass the
+  * caller's through, which is exactly the behaviour we want. */
++#ifndef RECOMP_REG_FILE
+ extern RECOMP_HOSTDATA uint32_t g_ebx, g_esi, g_edi, g_ebp;
++#endif
+ 
+ /* The x87 FPU stack is GLOBAL (8 shared registers), not per-function: helpers
+  * like __ftol receive their argument on the FPU stack from the caller, and the
+@@ -83,13 +113,17 @@ extern RECOMP_HOSTDATA uint16_t g_fpu_cw;
+ #define RECOMP_WEAK __declspec(selectany) __declspec(dllexport)
+ #elif defined(_MSC_VER)
+ #define RECOMP_WEAK __declspec(selectany)
++#elif defined(RECOMP_REG_FILE)
++#define RECOMP_WEAK __attribute__((weak, visibility("hidden")))
+ #else
+ #define RECOMP_WEAK __attribute__((weak))
+ #endif
+ #ifndef RECOMP_WEAK_INIT
+ #define RECOMP_WEAK_INIT(v) = v
+ #endif
++#ifndef RECOMP_REG_FILE
+ RECOMP_WEAK uint32_t g_flag_k, g_flag_a, g_flag_b, g_flag_cf;
++#endif
+ #define RECOMP_FLAGS_OUT() (g_flag_k = _flag_k, g_flag_a = _flag_a, g_flag_b = _flag_b, g_flag_cf = _cf)
+ #define RECOMP_FLAGS_IN()  (_flag_k = g_flag_k, _flag_a = g_flag_a, _flag_b = g_flag_b, _cf = g_flag_cf)
+ 
+@@ -1073,6 +1107,8 @@ static inline uint32_t sse_cmp_pred(double a, double b, int p) {
+  * project runtime has to grow a definition for it. */
+ #if defined(_MSC_VER)
+ #define RECOMP_SHARED_DATA __declspec(selectany)
++#elif defined(RECOMP_REG_FILE)
++#define RECOMP_SHARED_DATA __attribute__((weak, visibility("hidden")))
+ #else
+ #define RECOMP_SHARED_DATA __attribute__((weak))
+ #endif
+@@ -1253,7 +1289,9 @@ static inline void CPUID_impl(uint32_t eax_val, uint32_t ebx_val, uint32_t ecx_v
+ 
+ /* The VA of the function currently executing (see RECOMP_ENTER below); an
+  * unresolved dispatch is far more useful with its caller named. */
++#ifndef RECOMP_REG_FILE
+ extern RECOMP_HOSTDATA uint32_t g_cur_func;
++#endif
+ 
+ /* Enter a lifted body at an address inside it, not at its start. An alias
+  * entry (a catalog entry inside another function's code) lifts as a stub that
+@@ -1514,7 +1552,9 @@ static __attribute__((noinline, cold, unused)) void recomp_itail_miss(uint32_t v
+ /* Always-on: the VA of the function currently executing. A plain global store
+  * (no call), so unlike the ring tracer below it doesn't force register reloads --
+  * useful for pinning a crash to a function without perturbing codegen. */
++#ifndef RECOMP_REG_FILE
+ extern RECOMP_HOSTDATA uint32_t g_cur_func;
++#endif
+ 
+ #ifdef RECOMP_TRACE
+ #define RECOMP_ENTER_SIZE 1024
+diff --git a/runtime/win32hle/host_lite.c b/runtime/win32hle/host_lite.c
+index c22fcdb..90bd061 100644
+--- a/runtime/win32hle/host_lite.c
++++ b/runtime/win32hle/host_lite.c
+@@ -26,7 +26,11 @@
+ /* ------------------------------------------------------------ register file
+  * recomp_types.h declares these extern; exactly one translation unit defines
+  * them, and for a win32hle host that is here. (Mirrors native32.c.) */
++#ifdef RECOMP_REG_FILE
++recomp_reg_file_t g_rf;   /* the registers, the returned flags and g_cur_func (recomp_types.h) */
++#else
+ uint32_t  g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp;
++#endif
+ double    g_st[8];
+ int       g_fp_top;
+ #ifdef RECOMP_X87_RING
+@@ -51,7 +55,9 @@ xmm_t     g_xmm[8];
+ uint32_t  g_mxcsr = 0x1F80;
+ uint32_t  g_fs_base, g_gs_base;
+ ptrdiff_t g_mem_base = 0;   /* flat: 0; based: set by hle_mem_init (guest_mem.c) */
++#ifndef RECOMP_REG_FILE
+ uint32_t  g_cur_func;
++#endif
+ const char *g_cur_import;
+ uint32_t  g_icall_trace[ICALL_TRACE_SIZE], g_icall_from[ICALL_TRACE_SIZE];
+ uint32_t  g_icall_trace_idx, g_icall_count;
