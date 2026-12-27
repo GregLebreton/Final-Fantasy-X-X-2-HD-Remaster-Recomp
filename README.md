@@ -12,7 +12,7 @@ screen shows your party, enemies, Sphere Grid, Garment Grids and more, read live
 <img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="FFX-2's Calm Lands; the bottom screen shows a Garment Grid">
 </p>
 
-*Screenshots from the AYN Thor: the top screen above, the bottom screen below it.*
+*Screenshots from the AYN Thor: the top screen above, the bottom screen below it, enlarged to the same width.*
 
 **You need your own copy of the game.** Neither this repository nor its releases hold any of its files: the app
 makes the game on your device, from your own files.
