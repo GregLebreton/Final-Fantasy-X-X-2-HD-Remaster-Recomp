@@ -47,12 +47,17 @@
 
 static int g_on = -1;   /* -1 not yet checked, 0 not FFX.exe, 1 FFX */
 
+static int aimed(uint32_t *marked);
 static int is_ffx(void) {
     if (g_on < 0) {
         g_on = ffx_is_ffx();
     }
     return g_on;
 }
+
+/* an area's name for ffx_map.c */
+static size_t ffx_text(uint32_t va, size_t max, char *out, size_t cap);
+void ffx_hud_text(uint32_t va, char *out, size_t cap) { ffx_text(va, cap - 1, out, cap); }
 
 /* A guest address the game has mapped (its heap is under 2 GB; never 0 or a small number). */
 static int ok(uint32_t va) { return va >= 0x10000u && va < 0x7FFF0000u; }
@@ -128,6 +133,11 @@ static size_t actor(char *buf, size_t cap, uint32_t r, const char *name, int ene
                 MEM16(l), MEM16(l + 2), MEM16(l + 4), MEM8(l + 0xA),
                 MEM16(l + 0x24), MEM8(l + 0x28), MEM16(l + 0x26), MEM8(l + 0x29), MEM8(r + 0xDEB),
                 MEM8(l + 8), MEM8(l + 9), MEM16(l + 0xC), MEM16(l + 0xE), MEM16(l + 0x10), MEM16(l + 0x12));
+        /* how it takes status effects and bribes (docs/ffx-battle-options.md): 0-100 off the chance, 255 never */
+        PUT(",\"rs\":[");
+        for (uint32_t k = 0; k < 25; k++) PUT("%s%u", k ? "," : "", MEM8(r + 0x641 + k));
+        PUT("],\"rx\":%u,\"nb\":%d,\"paid\":%u", MEM16(r + 0x65A), MEM16(r + 0x5B8) >> 10 & 1, MEM32(r + 0x704));
+        if (ok(l)) PUT(",\"br\":[%u,%u]", MEM16(l + 0x2A), MEM8(l + 0x2C));
     }
     PUT("}");
     return n;
@@ -233,7 +243,7 @@ static size_t menus(char *buf, size_t cap) {
         }
         PUT(",\"x\":{\"cw\":[%d,%d,%d,%d,%d,%d,%d],\"key\":\"", cw[0], cw[1], cw[2], cw[3], cw[4], cw[5], cw[6]);
         for (uint32_t i = 0; i < 8; i++) PUT("%02x", MEM8(KEY_ITEMS + i));
-        PUT("\",\"cap\":\"");
+        PUT("\",\"pr\":%u,\"cap\":\"", MEM32(SAVE_PRIMERS));
         for (uint32_t i = 0; i < 104; i++) PUT("%x", MEM8(CAPTURES + i) > 15 ? 15 : MEM8(CAPTURES + i));
         PUT("\"}");
     }
@@ -543,6 +553,8 @@ int ffx_hud_pulse(int *gauge) {
                 MIX(MEM16(r + 0x606)); MIX(MEM16(r + 0x616));
             }
         for (uint32_t k = 0; k < 32 && MEM8(TURN_LIST + k * 4) != 0xFF; k++) MIX(MEM32(TURN_LIST + k * 4));
+        uint32_t marked;
+        MIX(aimed(&marked)); MIX(marked);
     } else if (ffx_is_ffx2()) {
         uint32_t base[2] = { MEM32(X2_PARTY_PTR), MEM32(X2_ENEMY_PTR) };
         if (!ok(base[0]) || !ok(base[1])) return 0;
@@ -565,6 +577,15 @@ int ffx_hud_pulse(int *gauge) {
     } else return 0;
 #undef MIX
     return h ? (int)h : 1;
+}
+
+/* The enemy slot the game's target cursor is on, -1 when no enemy is being chosen; *marked gets a
+ * bit for each enemy marked (all of them for a move that hits everyone). */
+static int aimed(uint32_t *marked) {
+    uint32_t depth = MEM16(BTL_WIN_DEPTH), who = MEM16(TARGET_CHR);
+    *marked = MEM32(TARGET_MASK) >> 20 & 0xFF;
+    if (!MEM32(BTL_WIN_OPEN) || depth > 7 || MEM8(BTL_WINDOWS + depth * 0xF0 + 2) != 1) return -1;
+    return who >= 20 && who < 28 && (*marked >> (who - 20) & 1) ? (int)who - 20 : -1;
 }
 
 /* The battle as one JSON line: {"g":"ffx","b":0|1,"p":[party in the battle; "i": its slot,
@@ -636,7 +657,9 @@ size_t ffx_hud_snapshot(char *buf, size_t cap) {
             if (who == 0xFF) break;
             PUT("%s[%u,%u]", k ? "," : "", who, MEM16(e + 2));
         }
-        PUT("],\"qp\":%u", MEM8(TURN_PREVIEW));
+        uint32_t marked;
+        int aim = aimed(&marked);
+        PUT("],\"qp\":%u,\"am\":%d,\"amk\":%u", MEM8(TURN_PREVIEW), aim, marked);
     } else {
         /* outside a battle, from the save data: the party (3 in front, then the reserve),
          * gil and play time in seconds */
@@ -730,6 +753,22 @@ static void dump_write(const char *req, const char *base, int n) {
             uint32_t h[2] = { pp, 8 * REC };
             fwrite(h, 4, 2, o), fwrite(hle_ptr(pp), 1, 8 * REC, o);
             h[0] = ep, fwrite(h, 4, 2, o), fwrite(hle_ptr(ep), 1, 8 * REC, o);
+        }
+    }
+    /* the mini-map: the field's system, map, scene and guide, then each model and its mesh */
+    uint32_t sys = MEM32(YN_MAP_SYSTEM);
+    if (ok(sys)) {
+        uint32_t map = MEM32(sys), guide = MEM32(sys + 4), scene = ok(map) ? MEM32(map + 8) : 0;
+        uint32_t at[24] = { sys, map, scene, guide }, k = 4;
+        if (ok(guide)) at[k++] = MEM32(guide), at[k++] = MEM32(guide + 8);
+        for (uint32_t i = 0; ok(scene) && i < 16; i++) at[k++] = i < MEM16(scene + 0x18) ? MEM32(scene + 0x1C + 4 * i) : 0;
+        for (uint32_t i = 0; i < k; i++) {
+            if (!ok(at[i])) continue;
+            uint32_t h[2] = { at[i], 0x200 };
+            fwrite(h, 4, 2, o), fwrite(hle_ptr(at[i]), 1, h[1], o);
+            if (i < 4 || !ok(MEM32(at[i] + 0x14))) continue;
+            h[0] = MEM32(at[i] + 0x14), h[1] = 0x20000;
+            fwrite(h, 4, 2, o), fwrite(hle_ptr(h[0]), 1, h[1], o);
         }
     }
 #endif

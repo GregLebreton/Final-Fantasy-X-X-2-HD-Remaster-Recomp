@@ -69,6 +69,11 @@ public final class BattlePanel extends Presentation {
     static native int nativePulse(int[] gauges);
     /** ffx_jni.c: an item's name (command 0x2000 | index), or null. */
     static native String nativeItemName(int id);
+    /** FFX's mini-map: what moves on it, and the area's name; and its paths, 6 numbers a triangle (ffx_map.c). */
+    static native String nativeMap(float[] live, byte[] fog);
+    static native float[] nativeMapMesh();
+    /** The area's treasures, 10 numbers each: x, z, 1 chest or 2 person, 1 there, got, of, and up to 4 of their numbers. */
+    static native int nativeMapChests(float[] out);
     /** FFX-2: whose abilities the snapshots tell of ("ap"); -1 for nobody's. */
     static native void nativeX2Look(int who, int job);
     /** The ability this girl's AP goes into in that dressphere; 1 when the game took it. */
@@ -122,6 +127,9 @@ public final class BattlePanel extends Presentation {
         final int[] el = new int[4];
         int gil, ap, apo;
         final int[] st = new int[4], dr = new int[4];
+        final int[] rs = new int[25], br = new int[2];   /* FFX: what it resists; a bribe's item and about how many */
+        int rx, paid;                                    /* resistances as bits (14: Doom); gil offered so far */
+        boolean noBribe;
         int job, id, who, portrait;                          /* FFX-2: the dressphere worn, a monster's id */
         int plate = -1, at, passed;            /* FFX-2: her garment grid, the point she is on, a bit per point passed */
         final int[] levels = new int[18];     /* FFX-2: x2_fighters' "v" */
@@ -197,7 +205,16 @@ public final class BattlePanel extends Presentation {
         boolean battle;
         private boolean sensor;
         final boolean revealAll;
+        /** FFX's battle page: the enemies alone, the tapped one's weakness largest. */
+        private final boolean spotlight;
         int selected;
+        /** FFX: the tapped enemy, so it stays the chosen one when others leave; null for the first. */
+        private String selectedKey;
+        /** FFX: the enemy the game's target cursor is on shows here by itself; -1 none. */
+        private final boolean followAim, showChests;
+        /** FFX: the pages outside battle the player wants; the party's is always one. */
+        private final boolean[] pageOn = new boolean[5];
+        private int aim = -1;
         /** FFX-2 is the game being played: its own screens. */
         private X2Screens two;
         private long selectedAt, lastPoll, battleSince, lastFrame;
@@ -216,7 +233,14 @@ public final class BattlePanel extends Presentation {
             for (float[] f : flies) seedFly(f, true);
             windows.setUseCompositingLayer(true, null);
             for (int i = 0; i < rows.length; i++) rows[i] = new RectF();
-            revealAll = c.getSharedPreferences(StartActivity.PREFS, Context.MODE_PRIVATE).getBoolean(StartActivity.REVEAL_ENEMIES, false);
+            android.content.SharedPreferences prefs = c.getSharedPreferences(StartActivity.PREFS, Context.MODE_PRIVATE);
+            revealAll = prefs.getBoolean(StartActivity.REVEAL_ENEMIES, true);
+            spotlight = prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 1;
+            followAim = prefs.getBoolean(StartActivity.FOLLOW_AIM, true);
+            showChests = prefs.getBoolean(StartActivity.CHESTS, true);
+            for (int i = 0; i < 5; i++) pageOn[i] = i == 0 || prefs.getBoolean(StartActivity.PAGES_X[i], true);
+            page = Math.max(0, Math.min(4, prefs.getInt(StartActivity.FIRST_PAGE, 0)));
+            if (!pageOn[page]) page = 0;
         }
 
         private void seedFly(float[] f, boolean anywhere) {
@@ -254,8 +278,8 @@ public final class BattlePanel extends Presentation {
         /** The menu screen the top screen shows, or null: its data as the game gave it. */
         private JSONObject equip, custom, drive, aeon, extra;
         private final int[] bag = new int[0x100];           /* how many of each item, by id */
-        private int page, area = -1;                        /* the field's page: 0 party, 1 arena, 2 celestial */
-        private final RectF[] tabs = { new RectF(), new RectF(), new RectF() }, tiles = new RectF[MonsterArena.AREAS.length];
+        private int page, area = -1;                        /* the field's page: 0 party, 1 arena, 2 celestial, 3 primers, 4 map */
+        private final RectF[] tabs = { new RectF(), new RectF(), new RectF(), new RectF(), new RectF() }, tiles = new RectF[MonsterArena.AREAS.length];
         { for (int i = 0; i < tiles.length; i++) tiles[i] = new RectF(); }
 
         final int[] gauges = new int[11];
@@ -290,7 +314,7 @@ public final class BattlePanel extends Presentation {
                 JSONObject o = new JSONObject(s);
                 boolean b = o.optInt("b") == 1;
                 if (two == null && o.optString("g").equals("ffx2")) two = new X2Screens(this);
-                if (b && !battle) { battleSince = now; known.clear(); pops.clear(); lastEnemies.clear(); selected = 0; }
+                if (b && !battle) { battleSince = now; known.clear(); pops.clear(); lastEnemies.clear(); selected = 0; selectedKey = null; aim = -1; places.clear(); }
                 battle = b;
                 sensor = o.optInt("sen") == 1;
                 turn = o.optInt("u", -1);
@@ -361,6 +385,12 @@ public final class BattlePanel extends Presentation {
                 read(o.optJSONArray("p"), party, false, now);
                 read(o.optJSONArray("e"), enemies, true, now);
                 departed(now);
+                if (two == null && followAim) aimAt(o.optInt("am", -1), o.optInt("amk"), now);
+                if (two == null && selectedKey != null) {
+                    selected = enemies.size();
+                    for (int i = 0; i < enemies.size(); i++) if (enemies.get(i).key.equals(selectedKey)) selected = i;
+                    if (selected == enemies.size()) selectedKey = null;
+                }
                 if (selected >= enemies.size()) selected = 0;
                 JSONArray q = o.optJSONArray("q");
                 qn = 0;
@@ -371,6 +401,21 @@ public final class BattlePanel extends Presentation {
                 }
                 qPreview = o.optInt("qp") == 1;
             } catch (Exception e) { /* half a frame of the game's: next time */ }
+        }
+
+        /** The game's target cursor moved: its enemy becomes the chosen one. A tap stays until the
+         *  cursor moves again; a move that marks several leaves one of those as it is. */
+        private void aimAt(int at, int marked, long now) {
+            if (at == aim) return;
+            aim = at;
+            if (at < 0) return;
+            Actor on = selected < enemies.size() ? enemies.get(selected) : null;
+            if (on != null && on.goneAt == 0 && Integer.bitCount(marked) > 1 && (marked >> on.slot & 1) != 0) return;
+            for (Actor a : enemies)
+                if (a.slot == at && a.goneAt == 0) {
+                    selectedKey = a.key;
+                    if (a != on) selectedAt = now;
+                }
         }
 
         private void read(JSONArray a, List<Actor> out, boolean enemy, long now) throws Exception {
@@ -405,6 +450,8 @@ public final class BattlePanel extends Presentation {
                 if (enemy) {
                     x.gil = j.optInt("gil"); x.ap = j.optInt("ap"); x.apo = j.optInt("apo");
                     ints(j.optJSONArray("st"), x.st); ints(j.optJSONArray("dr"), x.dr);
+                    ints(j.optJSONArray("rs"), x.rs); ints(j.optJSONArray("br"), x.br);
+                    x.rx = j.optInt("rx"); x.paid = j.optInt("paid"); x.noBribe = j.optInt("nb") != 0;
                 }
                 wantStatuses(x);
                 /* an enemy read on the battle's first frame, before the game has filled it in, has no
@@ -521,13 +568,19 @@ public final class BattlePanel extends Presentation {
                 float x = e.getX(), y = e.getY();
                 for (int i = 0; i < tabs.length; i++)
                     if (tabs[i].contains(x, y)) { page = i; area = -1; return true; }
+                if (page == 3)
+                    for (int i = 0; i < 26; i++) if (books[i].contains(x, y)) { book = book == i ? -1 : i; return true; }
+                if (page == 4 && glass.contains(x, y)) { mapTouch(x, y); return true; }
                 if (page != 1) return true;
                 if (area >= 0) { area = -1; return true; }
                 for (int i = 0; i < tiles.length; i++) if (tiles[i].contains(x, y)) area = i;
                 return true;
             }
+            for (int i = 0; i < 2; i++)
+                if (cardTabs[i].contains(e.getX(), e.getY())) { statusPage = i == 1; return true; }
             for (int i = 0; i < enemies.size() && i < rows.length; i++)
                 if (rows[i].contains(e.getX(), e.getY())) {
+                    selectedKey = enemies.get(i).key;
                     if (selected != i) { selected = i; selectedAt = SystemClock.uptimeMillis(); }
                     break;
                 }
@@ -575,7 +628,7 @@ public final class BattlePanel extends Presentation {
             if (!earned.isEmpty()) earnedBanner(c, w, h, now);
             /* 30 redraws a second in battle, 20 outside: enough for its animations, and the panel no
                longer redraws at the display's 60-120 Hz beside the game (CPU, GPU, heat) */
-            long frame = battle ? 33 : 50, spent = SystemClock.uptimeMillis() - now;
+            long frame = battle || page == 4 && two == null && !grid && !items ? 33 : 50, spent = SystemClock.uptimeMillis() - now;
             postInvalidateDelayed(Math.max(1, frame - spent));
         }
 
@@ -659,10 +712,13 @@ public final class BattlePanel extends Presentation {
                 long fade = now - battleSince;   /* the fade-in's layer only while it lasts: a full-screen layer a frame costs */
                 if (fade < 300) animating = true;
                 int save = fade < 300 ? c.saveLayerAlpha(0, 0, w, h, (int) (255 * Math.max(0f, fade / 300f))) : c.save();
-                float tw = 15f * u, mw = w - 2 * pad - tw - gap;
-                float y = partyWindow(c, pad, pad, mw, now, dt) + pad;
-                enemyWindow(c, pad, y, mw, h - y - pad, now, dt);
-                turnWindow(c, w - pad - tw, pad, tw, h - 2 * pad, now);
+                if (spotlight) spotlight(c, w, h, now, dt);
+                else {
+                    float tw = 15f * u, mw = w - 2 * pad - tw - gap;
+                    float y = partyWindow(c, pad, pad, mw, now, dt) + pad;
+                    enemyWindow(c, pad, y, mw, h - y - pad, now, dt);
+                    turnWindow(c, w - pad - tw, pad, tw, h - 2 * pad, now);
+                }
                 c.restoreToCount(save);
             }
         }
@@ -841,6 +897,20 @@ public final class BattlePanel extends Presentation {
             return l;
         }
 
+        /** One status label, as wide as given. */
+        private void chip(Canvas c, String s, float[] v, float cx, float y, float tw, float ch) {
+            boolean good = v[1] > 0;
+            r.set(cx, y, cx + tw, y + ch);
+            fill.setColor(withAlpha(good ? two != null ? Color.argb(210, 28, 92, 78) : Color.argb(200, 44, 82, 170) : Color.argb(200, 140, 36, 72), v[0]));
+            c.drawRoundRect(r, ch / 2, ch / 2, fill);
+            line.setStrokeWidth(Math.max(1f, 0.15f * u));
+            line.setColor(withAlpha(good ? two != null ? Color.argb(200, 122, 212, 172) : Color.argb(200, 150, 186, 255) : Color.argb(200, 255, 150, 180), v[0]));
+            c.drawRoundRect(r, ch / 2, ch / 2, line);
+            small.setColor(withAlpha(TEXT, v[0]));
+            drawSmall(c, s, cx + 0.8f * u, y + ch * 0.74f);
+            if (label != null) label.at(s, cx, y, tw, ch);
+        }
+
         void statuses(Canvas c, Actor a, float x, float y, float w, float ch) {
             float cx = x;
             small.setTextSize(ch * 0.68f);
@@ -855,16 +925,7 @@ public final class BattlePanel extends Presentation {
                     drawSmall(c, more, cx, y + ch * 0.76f);
                     return;
                 }
-                boolean good = v[1] > 0;
-                r.set(cx, y, cx + tw, y + ch);
-                fill.setColor(withAlpha(good ? two != null ? Color.argb(210, 28, 92, 78) : Color.argb(200, 44, 82, 170) : Color.argb(200, 140, 36, 72), v[0]));
-                c.drawRoundRect(r, ch / 2, ch / 2, fill);
-                line.setStrokeWidth(Math.max(1f, 0.15f * u));
-                line.setColor(withAlpha(good ? two != null ? Color.argb(200, 122, 212, 172) : Color.argb(200, 150, 186, 255) : Color.argb(200, 255, 150, 180), v[0]));
-                c.drawRoundRect(r, ch / 2, ch / 2, line);
-                small.setColor(withAlpha(TEXT, v[0]));
-                drawSmall(c, s, cx + 0.8f * u, y + ch * 0.74f);
-                if (label != null) label.at(s, cx, y, tw, ch);
+                chip(c, s, v, cx, y, tw, ch);
                 cx += (tw + 0.6f * u) * Math.min(1, v[0] * 1.5f);
                 i++;
             }
@@ -937,7 +998,9 @@ public final class BattlePanel extends Presentation {
                 if (!reserve.isEmpty()) y = partyWindow(c, pad, y, iw, now, dt, reserve, "RESERVE", 8.6f * u) + pad;
                 if (by < y) by = y;
             } else if (p == 1) arenaPage(c, iw, by - 2 * pad);
-            else celestialPage(c, iw, by - 2 * pad);
+            else if (p == 2) celestialPage(c, iw, by - 2 * pad);
+            else if (p == 3) primerPage(c, iw, by - 2 * pad);
+            else mapPage(c, iw, by - 2 * pad);
             clearText(true);
             window(c, pad, by, iw, bh, null);
             float base = by + bh / 2 + 1.3f * u;
@@ -947,10 +1010,14 @@ public final class BattlePanel extends Presentation {
             right(c, hh + ":" + (mm < 10 ? "0" : "") + mm, w - 2 * pad, base, 3.4f * u, TEXT);
             for (RectF t : tabs) t.setEmpty();
             if (!pages) return;
-            String[] name = { "Party", "Arena", "Celestial" };
-            float tw = 16f * u, tx = w / 2f + 2 * u - 1.5f * tw;
+            String[] name = { "Party", "Arena", "Celestial", "Primers", "Map" };
+            int count = 0;
+            for (boolean on : pageOn) if (on) count++;
+            if (count < 2) return;   /* only the party: nothing to choose */
+            float tw = 13.2f * u, tx = w / 2f + 4.5f * u - count / 2f * tw;
             small.setTextAlign(Paint.Align.CENTER);
-            for (int i = 0; i < 3; i++, tx += tw) {
+            for (int i = 0; i < 5; i++) {
+                if (!pageOn[i]) continue;
                 tabs[i].set(tx, by - pad / 2, tx + tw, h);
                 if (i == p) {
                     r.set(tx + 0.5f * u, by + 1.6f * u, tx + tw - 0.5f * u, by + bh - 1.6f * u);
@@ -958,6 +1025,7 @@ public final class BattlePanel extends Presentation {
                     c.drawRoundRect(r, 1f * u, 1f * u, fill);
                 }
                 smallText(c, name[i], tx + tw / 2, by + bh / 2 + 1f * u, 2.9f * u, i == p ? TEXT : SOFT);
+                tx += tw;
             }
             small.setTextAlign(Paint.Align.LEFT);
         }
@@ -1315,6 +1383,461 @@ public final class BattlePanel extends Presentation {
             }
         }
 
+        // ------------------------------------------------------------------ the Al Bhed Primers
+
+        private final RectF[] books = new RectF[26];
+        { for (int i = 0; i < 26; i++) books[i] = new RectF(); }
+        private int book = -1;   /* the primer touched */
+        private static final String[] ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII",
+                "XVIII", "XIX", "XX", "XXI", "XXII", "XXIII", "XXIV", "XXV", "XXVI" };
+        /** What the Al Bhed letters A to Z mean; primer I teaches A, II teaches B ... */
+        private static final String MEANS = "EPSTIWKNUVGCLRYBXHMDOFZQAJ";
+        private static final String[] BOOK_AT = {
+            "Salvage ship, at the back of the deck",
+            "Besaid Village, in the Crusaders' tent",
+            "S.S. Liki, the engine room",
+            "Kilika, in the tavern",
+            "S.S. Winno, on the bridge",
+            "Luca stadium, the locker room across from the Aurochs'",
+            "Luca, the sphere theater's entrance hall",
+            "Mi'ihen Highroad: a gift from Rin at his agency",
+            "Mi'ihen Highroad, the Newroad north of the agency",
+            "Mushroom Rock Road, a side path in the ravine",
+            "Djose Highroad, behind a stone pillar",
+            "Moonflow, the north wharf",
+            "Guadosalam, in one of the houses",
+            "Thunder Plains agency: tell Rin your Al Bhed is going okay",
+            "Macalania Woods, the lake road, across from O'aka",
+            "Lake Macalania, in front of the agency",
+            "Bikanel, the central desert",
+            "Bikanel, the central desert",
+            "Al Bhed Home, by the entrance",
+            "Al Bhed Home, a room in the living quarters",
+            "Al Bhed Home, main corridor: the end of the right fork",
+            "Bevelle Temple, Priests' Passage: the foot of the stairs",
+            "Calm Lands, the northwest corner",
+            "Remiem Temple",
+            "Cavern of the Stolen Fayth",
+            "Omega Ruins",
+        };
+
+        private final RectF glass = new RectF();
+        private boolean mapWhole;                 /* the whole area, not the close-up around the player */
+        private final float[] live = new float[10 + 8 * 48];
+        private final byte[] fog = new byte[512];
+        private android.graphics.Bitmap paths;    /* the area's paths, drawn once: pathsPer pixels a unit, from (pathsX, pathsZ) */
+        private float pathsPer, pathsX, pathsZ, areaX0, areaX1, areaZ0, areaZ1;
+        private int pathsOf = -1;
+        private final Path shape = new Path();
+        private final Paint blit = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final float[] dot = new float[2];
+        private static final int GLASS = Color.rgb(14, 50, 46), GRID = Color.rgb(60, 102, 85), PATHS = Color.rgb(74, 104, 156);
+        /** The colors a marker names by its low four bits, as the game has them. */
+        private static final int[] MARKS = { Color.rgb(64, 64, 64), Color.rgb(194, 95, 82), Color.rgb(64, 192, 64), Color.rgb(214, 207, 85),
+                Color.rgb(84, 84, 212), Color.rgb(192, 64, 192), Color.rgb(64, 192, 192), Color.rgb(200, 200, 200) };
+
+        /** The field's map in the style of the game's own, larger: close up around the player, or by a
+         *  touch the whole area. */
+        private void mapPage(Canvas c, float iw, float ph) {
+            glass.set(pad + 1.4f * u, pad + 6.2f * u, pad + iw - 1.4f * u, pad + ph - 1.4f * u);
+            window(c, pad, pad, iw, ph, null);
+            live((lc, now) -> mapDraw(lc, now));
+        }
+
+        private void mapDraw(Canvas c, long now) {
+            String name;
+            try { name = nativeMap(live, fog); } catch (UnsatisfiedLinkError e) { return; }
+            float gx = glass.centerX(), gy = glass.centerY(), top = pad + pad + 2.6f * u;
+            smallText(c, name.isEmpty() ? "Map" : name, glass.left, top, 3.6f * u, TEXT);
+            fill.setColor(GLASS);
+            c.drawRect(glass, fill);
+            if (live[0] == 0) {
+                small.setTextAlign(Paint.Align.CENTER);
+                smallText(c, "No map here", gx, gy, 4f * u, SOFT);
+                small.setTextAlign(Paint.Align.LEFT);
+                return;
+            }
+            if ((int) live[3] != pathsOf) mapPaths((int) live[3]);
+            if (paths == null) return;
+            text.setTextAlign(Paint.Align.LEFT);
+            small.setTextAlign(Paint.Align.RIGHT);
+            smallText(c, mapWhole ? "Touch for close up" : "Touch for the whole area", glass.right, top, 2.9f * u, SOFT);
+            small.setTextAlign(Paint.Align.LEFT);
+
+            int n = (int) live[4], me = -1;
+            for (int i = 0; i < n; i++) if (((int) live[10 + 8 * i] & 0x800) != 0) me = 10 + 8 * i;
+            /* the game's view: right and up on the screen are the field's x and z, turned by the script's angle */
+            float cos = (float) Math.cos(live[1]), sin = (float) Math.sin(live[1]);
+            boolean whole = mapWhole || me < 0;
+            float l = 1e9f, r0 = -1e9f, b = 1e9f, t = -1e9f;
+            for (int i = 0; i < 4; i++) {
+                float x = (i & 1) == 0 ? areaX0 : areaX1, z = (i & 2) == 0 ? areaZ0 : areaZ1, sx = x * cos - z * sin, sz = x * sin + z * cos;
+                l = Math.min(l, sx); r0 = Math.max(r0, sx); b = Math.min(b, sz); t = Math.max(t, sz);
+            }
+            float per = Math.min((glass.width() - 8 * u) / Math.max(1, r0 - l), (glass.height() - 8 * u) / Math.max(1, t - b));
+            float mx = (l + r0) / 2, mz = (b + t) / 2;
+            if (!whole) {   /* twice the game's own view; a small area no smaller than all of it would be */
+                per = Math.max(per, 25.3f * u / Math.max(20, live[2]));
+                mx = live[me + 1] * cos - live[me + 2] * sin;
+                mz = live[me + 1] * sin + live[me + 2] * cos;
+            }
+            int save = c.save();
+            c.clipRect(glass);
+            line.setStrokeWidth(Math.max(1f, 0.18f * u));
+            line.setColor(GRID);
+            float cell = 82 * per;
+            while (cell < 9 * u) cell *= 2;
+            while (cell > 22 * u) cell /= 2;
+            float ox = gx - mx * per, oy = gy + mz * per;   /* the lines stay with the field */
+            for (float x = ox + (float) Math.ceil((glass.left - ox) / cell) * cell; x < glass.right; x += cell) c.drawLine(x, glass.top, x, glass.bottom, line);
+            for (float y = oy + (float) Math.ceil((glass.top - oy) / cell) * cell; y < glass.bottom; y += cell) c.drawLine(glass.left, y, glass.right, y, line);
+            /* the field's x and z to the screen */
+            c.save();
+            c.translate(gx, gy);
+            c.scale(per, -per);
+            c.translate(-mx, -mz);
+            c.rotate((float) Math.toDegrees(live[1]));
+            c.save();
+            c.translate(pathsX, pathsZ);
+            c.scale(1 / pathsPer, -1 / pathsPer);
+            blit.setColor(PATHS);
+            c.drawBitmap(paths, 0, 0, blit);
+            c.restore();
+            if (live[6] != 0) {   /* an area the game fills in as one walks: what was not seen stays covered */
+                fill.setColor(GLASS);
+                for (int i = 0; i < 4096; i++)
+                    if ((fog[i >> 3] >> (i & 7) & 1) == 0) {
+                        float x = live[7] + (i & 63) * 40, z = live[8] - (i >> 6) * 40;
+                        c.drawRect(x - 0.5f, z - 40.5f, x + 40.5f, z + 0.5f, fill);
+                    }
+            }
+            c.restore();
+            float k = whole ? 1f : 1.35f, px = 0, py = 0;
+            if (me >= 0) { spot(live[me + 1], live[me + 2], cos, sin, mx, mz, per); px = dot[0]; py = dot[1]; }
+            for (int i = 0; i < n; i++) {
+                int at = 10 + 8 * i, f = (int) live[at];
+                if (at == me || (f & 0x2000) != 0) continue;
+                mark(c, f, at, cos, sin, mx, mz, per, k, now);
+            }
+            for (int i = 0; i < n; i++) {
+                int at = 10 + 8 * i;
+                if (((int) live[at] & 0x2000) == 0 || at == me) continue;
+                spot(live[at + 1], live[at + 2], cos, sin, mx, mz, per);
+                float x = dot[0], y = dot[1], dx = x - px, dy = y - py, e = 3.2f * u * k, s = 1;
+                if (me < 0 || Math.hypot(dx, dy) < 1) { dx = 0; dy = -1; }
+                if (me >= 0) {   /* beyond the glass: at its edge, on the way there */
+                    if (x < glass.left + e) s = Math.min(s, (px - glass.left - e) / (px - x));
+                    if (x > glass.right - e) s = Math.min(s, (glass.right - e - px) / (x - px));
+                    if (y < glass.top + e) s = Math.min(s, (py - glass.top - e) / (py - y));
+                    if (y > glass.bottom - e) s = Math.min(s, (glass.bottom - e - py) / (y - py));
+                    s = Math.max(0, s);
+                    x = px + (x - px) * s; y = py + (y - py) * s;
+                }
+                /* the game's pulse: 16 steps at 30 a second, the ring growing from nothing, orange turning red */
+                float p = now * 30 / 1000 % 16 / 15f;
+                arrow(c, x, y, (float) Math.toDegrees(Math.atan2(dx, -dy)), Color.rgb((int) (204 - 10 * p), 96, (int) (32 + 50 * p)), 2.2f * u * k, 2.9f * u * k * p);
+            }
+            if (showChests) mapChests(c, cos, sin, mx, mz, per, k);
+            /* a character's angle turns from the field's x towards its z */
+            if (me >= 0) arrow(c, px, py, 90 - (float) Math.toDegrees(live[me + 3] + live[1]), MARKS[3], 2.3f * u * k, 2.9f * u * k);
+            c.restoreToCount(save);
+            if (showChests) chestInfo(c, whole);
+        }
+
+        /** Where a place of the field is on the screen, into dot. */
+        private void spot(float x, float z, float cos, float sin, float mx, float mz, float per) {
+            dot[0] = glass.centerX() + (x * cos - z * sin - mx) * per;
+            dot[1] = glass.centerY() - (x * sin + z * cos - mz) * per;
+        }
+
+        /** The game's arrow in its ring; at 0 degrees it points up. */
+        private void arrow(Canvas c, float x, float y, float deg, int col, float size, float ring) {
+            c.save();
+            c.translate(x, y);
+            c.rotate(deg);
+            shape.rewind();
+            shape.moveTo(0, -size * 0.75f);
+            shape.lineTo(size * 0.52f, size * 0.7f);
+            shape.lineTo(-size * 0.52f, size * 0.7f);
+            shape.close();
+            fill.setColor(col);
+            c.drawPath(shape, fill);
+            c.restore();
+            line.setStrokeWidth(0.34f * u);
+            line.setColor(Color.rgb(238, 130, 238));
+            c.drawCircle(x, y, ring, line);
+        }
+
+        private final float[] chest = new float[320], spots = new float[64];   /* the area's treasures, and where they are drawn */
+        private int chests, chestAt = -1, chestOf = -1;                        /* the touched one, and the area it is in */
+        private boolean chestOpen;                                              /* touched twice: what it holds shows */
+        private static final int HAVE = Color.rgb(138, 144, 168), HAVE_DARK = Color.rgb(84, 90, 118), GIFT = Color.rgb(127, 214, 196);
+
+        private boolean chestShown(int i) {
+            float[] q = chest;
+            int at = 10 * i;
+            if (q[at + 2] == 2 && q[at + 3] == 0) return false;   /* a person who is not there now */
+            if (live[6] == 0) return true;
+            int col = (int) ((q[at] - live[7]) / 40), row = (int) ((live[8] - q[at + 1]) / 40), n = row * 64 + col;
+            return col >= 0 && col < 64 && row >= 0 && row < 64 && (fog[n >> 3] >> (n & 7) & 1) != 0;   /* nor what was not seen yet */
+        }
+
+        private void mapChests(Canvas c, float cos, float sin, float mx, float mz, float per, float k) {
+            chests = nativeMapChests(chest);
+            if (chestOf != pathsOf) { chestOf = pathsOf; chestAt = -1; }
+            if (chestAt >= chests) chestAt = -1;
+            for (int i = 0; i < chests; i++) {
+                spots[2 * i] = -1e6f;
+                if (!chestShown(i)) continue;
+                spot(chest[10 * i], chest[10 * i + 1], cos, sin, mx, mz, per);
+                float x = spots[2 * i] = dot[0], y = spots[2 * i + 1] = dot[1];
+                boolean all = chest[10 * i + 4] >= chest[10 * i + 5];
+                if (i == chestAt) {
+                    line.setStrokeWidth(0.34f * u);
+                    line.setColor(Color.WHITE);
+                    c.drawCircle(x, y, 3.3f * u * k, line);
+                }
+                if (chest[10 * i + 2] == 1) chestIcon(c, x, y, 0.12f * u * k, all); else personIcon(c, x, y, 0.12f * u * k, all);
+            }
+        }
+
+        private void chestIcon(Canvas c, float x, float y, float s, boolean open) {
+            int a = open ? HAVE : GOLD, d = open ? HAVE_DARK : Color.rgb(138, 90, 28);
+            c.save();
+            c.translate(x, y);
+            c.scale(s, s);
+            line.setStrokeWidth(2);
+            line.setColor(Color.rgb(16, 20, 44));
+            shape.rewind();
+            if (open) { shape.moveTo(-15, -3); shape.lineTo(-13, -17); shape.lineTo(13, -17); shape.lineTo(15, -3); shape.close(); }
+            else { r.set(-15, -15, 15, 1); shape.addRoundRect(r, 8, 8, Path.Direction.CW); }
+            fill.setColor(open ? d : a);
+            c.drawPath(shape, fill);
+            c.drawPath(shape, line);
+            fill.setColor(a);
+            c.drawRect(-15, -2, 15, 13, fill);
+            c.drawRect(-15, -2, 15, 13, line);
+            fill.setColor(d);
+            c.drawRect(-3.5f, -5, 3.5f, 4, fill);
+            c.drawRect(-3.5f, -5, 3.5f, 4, line);
+            c.restore();
+        }
+
+        private void personIcon(Canvas c, float x, float y, float s, boolean done) {
+            c.save();
+            c.translate(x, y);
+            c.scale(s, s);
+            line.setStrokeWidth(2);
+            line.setColor(Color.rgb(16, 20, 44));
+            fill.setColor(done ? HAVE : GIFT);
+            shape.rewind();
+            shape.moveTo(-12, 14);
+            shape.quadTo(-12, 0, 0, 0);
+            shape.quadTo(12, 0, 12, 14);
+            shape.close();
+            c.drawPath(shape, fill);
+            c.drawPath(shape, line);
+            c.drawCircle(0, -6, 7.5f, fill);
+            c.drawCircle(0, -6, 7.5f, line);
+            c.restore();
+        }
+
+        /** How many of the area's chests are open, in a corner; and the touched one, away from where it is. */
+        private void chestInfo(Canvas c, boolean whole) {
+            int all = 0, got = 0, people = 0;
+            for (int i = 0; i < chests; i++) {
+                if (spots[2 * i] < -1e5f) continue;
+                if (chest[10 * i + 2] != 1) { if (chest[10 * i + 4] < chest[10 * i + 5]) people++; continue; }
+                all++;
+                if (chest[10 * i + 4] >= chest[10 * i + 5]) got++;
+            }
+            if (all + people == 0) return;
+            boolean low = chestAt >= 0 && spots[2 * chestAt + 1] > glass.centerY();
+            float row = 6 * u, w = all > 0 ? 30 * u : 27 * u, h = 1.6f * u + row * ((all > 0 ? 1 : 0) + (people > 0 ? 1 : 0));
+            float x = glass.right - w - 1.6f * u, y = glass.top + 1.6f * u;
+            if (chestAt < 0 || !low) y = whole ? y : glass.bottom - h - 1.6f * u;
+            if (chestAt < 0) {
+                plate(c, x, y, w, h, SILVER);
+                float base = y + 0.8f * u + row * 0.68f;
+                if (all > 0) {
+                    chestIcon(c, x + 3.6f * u, base - 1.1f * u, 0.12f * u, got == all);
+                    smallText(c, "Chests", x + 7 * u, base, 3.3f * u, TEXT);
+                    right(c, got + " of " + all, x + w - 1.6f * u, base, 3.3f * u, got == all ? GAIN : GOLD);
+                    base += row;
+                }
+                if (people > 0) {
+                    personIcon(c, x + 3.6f * u, base - 1.1f * u, 0.12f * u, false);
+                    smallText(c, "Has a gift", x + 7 * u, base, 3.3f * u, TEXT);
+                }
+                return;
+            }
+            int at = 10 * chestAt, had = (int) chest[at + 4], of = (int) chest[at + 5];
+            boolean box = chest[at + 2] == 1, done = had >= of;
+            w = glass.width() - 3.2f * u;
+            h = 14.5f * u;
+            x = glass.left + 1.6f * u;
+            y = low ? glass.top + 1.6f * u : glass.bottom - h - 1.6f * u;
+            plate(c, x, y, w, h, Color.WHITE);
+            String s = box ? done ? "Chest, opened" : "Chest, not opened yet"
+                    : done ? "You have the gift" : had > 0 ? "Someone with more gifts: " + had + " of up to " + of : "Someone with a gift for you";
+            fitText(c, s, x + 2 * u, y + 5.8f * u, 3.8f * u, w - 4 * u, TEXT);
+            if (!chestOpen && !done) { fitText(c, "Touch it again to see what it is", x + 2 * u, y + 11.2f * u, 3.3f * u, w - 4 * u, GOLD); return; }
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 4 && chest[at + 6 + i] >= 0; i++) {
+                String one = menuData == null ? "" : menuData.treasure((int) chest[at + 6 + i]);
+                if (!one.isEmpty()) b.append(b.length() > 0 ? " or " : "").append(one);
+            }
+            fitText(c, b.length() == 0 ? "Its contents are not known" : b.toString(), x + 2 * u, y + 11.2f * u, 3.5f * u, w - 4 * u, done ? SOFT : GOLD);
+        }
+
+        private void plate(Canvas c, float x, float y, float w, float h, int edge) {
+            r.set(x, y, x + w, y + h);
+            fill.setColor(Color.argb(236, 23, 20, 63));
+            c.drawRoundRect(r, 1.1f * u, 1.1f * u, fill);
+            line.setStrokeWidth(Math.max(1f, 0.2f * u));
+            line.setColor(edge);
+            c.drawRoundRect(r, 1.1f * u, 1.1f * u, line);
+        }
+
+        /** A touch on the map: a chest or person is chosen, then opened up; else the choice ends, or the view changes. */
+        private void mapTouch(float x, float y) {
+            int hit = -1;
+            float best = 5.5f * u;
+            for (int i = 0; showChests && i < chests; i++) {
+                float d = (float) Math.hypot(spots[2 * i] - x, spots[2 * i + 1] - y);
+                if (d < best) { best = d; hit = i; }
+            }
+            if (hit >= 0) { chestOpen = hit == chestAt && !chestOpen; chestAt = hit; }
+            else if (chestAt >= 0) chestAt = -1;
+            else mapWhole = !mapWhole;
+        }
+
+        /** One of the script's other markers: a square, triangle, diamond or a way out's line, maybe ringed or blinking. */
+        private void mark(Canvas c, int f, int at, float cos, float sin, float mx, float mz, float per, float k, long now) {
+            spot(live[at + 1], live[at + 2], cos, sin, mx, mz, per);
+            float x = dot[0], y = dot[1], s = 1.5f * u * k;
+            int col = MARKS[Math.min(MARKS.length - 1, f & 15)];
+            if ((f & 0x1000) != 0) {
+                float t = now % 1000 / 500f;
+                col = Color.argb((int) (255 * (t < 1 ? t : 2 - t)), Color.red(col), Color.green(col), Color.blue(col));
+            }
+            fill.setColor(col);
+            int kind = f & 0xF0300;
+            if (kind == 0x100) c.drawRect(x - s * 0.8f, y - s * 0.8f, x + s * 0.8f, y + s * 0.8f, fill);
+            else if (kind == 0x200 || kind == 0x20000) {
+                c.save();
+                c.translate(x, y);
+                if (kind == 0x200) c.rotate(90 - (float) Math.toDegrees(live[at + 3] + live[1]));
+                shape.rewind();
+                shape.moveTo(0, -s);
+                shape.lineTo(s * 0.8f, kind == 0x200 ? s : 0);
+                if (kind == 0x20000) shape.lineTo(0, s);
+                shape.lineTo(-s * 0.8f, kind == 0x200 ? s : 0);
+                shape.close();
+                c.drawPath(shape, fill);
+                c.restore();
+            } else if (kind == 0x10000) {
+                spot(live[at + 4], live[at + 5], cos, sin, mx, mz, per);
+                float x0 = dot[0], y0 = dot[1];
+                spot(live[at + 6], live[at + 7], cos, sin, mx, mz, per);
+                line.setStrokeWidth(0.5f * u * k);
+                line.setColor(col);
+                c.drawLine(x0, y0, dot[0], dot[1], line);
+            }
+            if ((f & 0x400) != 0) {
+                line.setStrokeWidth(0.3f * u);
+                line.setColor(MARKS[Math.min(MARKS.length - 1, f >> 4 & 15)]);
+                c.drawCircle(x, y, 2.4f * u * k, line);
+            }
+        }
+
+        /** The area's paths as one picture, made once an area: up to 2048 pixels, z upwards. */
+        private void mapPaths(int serial) {
+            pathsOf = serial;
+            paths = null;
+            float[] t = nativeMapMesh();
+            if (t.length < 6) return;
+            areaX0 = areaZ0 = 1e9f;
+            areaX1 = areaZ1 = -1e9f;
+            for (int i = 0; i < t.length; i += 2) {
+                areaX0 = Math.min(areaX0, t[i]); areaX1 = Math.max(areaX1, t[i]);
+                areaZ0 = Math.min(areaZ0, t[i + 1]); areaZ1 = Math.max(areaZ1, t[i + 1]);
+            }
+            float wide = Math.max(1, areaX1 - areaX0), high = Math.max(1, areaZ1 - areaZ0);
+            pathsPer = Math.min(Math.max(25.3f * u / Math.max(20, live[2]), glass.width() / Math.max(wide, high)) * 1.2f, 2040 / Math.max(wide, high));
+            pathsX = areaX0 - 3 / pathsPer;
+            pathsZ = areaZ1 + 3 / pathsPer;
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap((int) (wide * pathsPer) + 7, (int) (high * pathsPer) + 7, android.graphics.Bitmap.Config.ALPHA_8);
+            Canvas c = new Canvas(b);
+            Path p = new Path();
+            for (int i = 0; i + 5 < t.length; i += 6) {
+                /* all wound one way: overlapping ones would cancel out */
+                boolean flip = (t[i + 2] - t[i]) * (t[i + 5] - t[i + 1]) < (t[i + 4] - t[i]) * (t[i + 3] - t[i + 1]);
+                for (int v = 0; v < 3; v++) {
+                    int j = flip ? 4 - 2 * v : 2 * v;
+                    float x = (t[i + j] - pathsX) * pathsPer, y = (pathsZ - t[i + j + 1]) * pathsPer;
+                    if (v == 0) p.moveTo(x, y); else p.lineTo(x, y);
+                }
+                p.close();
+                if (i % 1200 == 1194) { stamp(c, p); p.rewind(); }
+            }
+            stamp(c, p);
+            paths = b;
+        }
+
+        /** Filled with a thin edge, so neighboring triangles leave no seams. */
+        private void stamp(Canvas c, Path p) {
+            Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+            q.setStyle(Paint.Style.FILL_AND_STROKE);
+            q.setStrokeWidth(1.4f);
+            p.setFillType(Path.FillType.WINDING);
+            c.drawPath(p, q);
+        }
+
+        /** The 26 primers: a found one with its letter and what it means, a missing one by its number;
+         *  where one is shows when it is touched, as some places give the story away. */
+        private void primerPage(Canvas c, float iw, float ph) {
+            int have = extra.optInt("pr"), n = Integer.bitCount(have & 0x3FFFFFF);
+            window(c, pad, pad, iw, ph, "AL BHED PRIMERS");
+            right(c, n + " of 26", pad + iw - pad, pad + pad + 1.6f * u, 3.2f * u, n == 26 ? GAIN : GOLD);
+            float info = 19 * u, x0 = 2 * pad, y0 = pad + pad + 3.8f * u, tw = (iw - 2 * pad) / 7, row = (pad + ph - info - y0) / 4;
+            small.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < 26; i++) {
+                boolean got = (have >> i & 1) != 0;
+                float x = x0 + i % 7 * tw, y = y0 + i / 7 * row, mid = y + (row - u) / 2;
+                RectF b = books[i];
+                b.set(x, y, x + tw - u, y + row - u);
+                fill.setColor(got ? Color.argb(200, 58, 66, 142) : Color.argb(120, 30, 34, 66));
+                c.drawRoundRect(b, 1f * u, 1f * u, fill);
+                if (got || i == book) {
+                    line.setStrokeWidth(Math.max(1f, (i == book ? 0.5f : 0.2f) * u));
+                    line.setColor(i == book ? Color.WHITE : GOLD);
+                    c.drawRoundRect(b, 1f * u, 1f * u, line);
+                }
+                float cx = b.centerX();
+                if (got) {
+                    smallText(c, String.valueOf((char) ('A' + i)), cx - 2.6f * u, mid + 2f * u, 5.6f * u, TEXT);
+                    smallText(c, "= " + MEANS.charAt(i), cx + 2.6f * u, mid + 1.8f * u, 3.6f * u, GOLD);
+                } else smallText(c, ROMAN[i], cx, mid + 1.4f * u, 3.8f * u, SOFT);
+            }
+            small.setTextAlign(Paint.Align.LEFT);
+            float y = pad + ph - info, w = iw - 2 * pad;
+            line.setStrokeWidth(Math.max(1f, 0.12f * u));
+            line.setColor(Color.argb(90, 176, 192, 228));
+            c.drawLine(x0, y, x0 + w, y, line);
+            if (book < 0) {
+                fitText(c, n == 26 ? "You have them all. Talk to Rin on the airship for a gift." : "Touch a primer to see where it is.", x0, y + 6.4f * u, 3.8f * u, w, n == 26 ? GAIN : SOFT);
+                return;
+            }
+            boolean got = (have >> book & 1) != 0;
+            smallText(c, "Primer " + ROMAN[book], x0, y + 5.4f * u, 4.2f * u, TEXT);
+            right(c, got ? "Found" : "Not found yet", x0 + w, y + 5.4f * u, 3.4f * u, got ? GAIN : GOLD);
+            fitText(c, BOOK_AT[book], x0, y + 10.6f * u, 3.6f * u, w, TEXT);
+            String note = got ? null : book >= 18 && book <= 21 ? "Only the first time you are there: it can be lost for good."
+                    : book == 0 || book == 2 || book == 4 || book == 13 ? "If you missed it, look in the Bikanel desert." : null;
+            if (note != null) fitText(c, note, x0, y + 15.4f * u, 3.3f * u, w, book >= 18 ? Color.rgb(250, 160, 140) : SOFT);
+        }
+
         private static final String[] STAT = { "Strength", "Defense", "Magic", "Magic Def.", "Agility", "Luck", "Evasion", "Accuracy" };
         private static final int[] STAT_BIT = { GridData.STR, GridData.DEF, GridData.MAG, GridData.MDEF, GridData.AGI, GridData.LUCK, GridData.EVA, GridData.ACC };
 
@@ -1574,6 +2097,7 @@ public final class BattlePanel extends Presentation {
             window(c, x, y, w, h, "ENEMIES");
             int n = Math.min(enemies.size(), rows.length);
             for (RectF k : rows) k.setEmpty();
+            for (RectF k : cardTabs) k.setEmpty();
             if (n == 0) return;
             Actor sel = enemies.get(Math.min(selected, n - 1));
             int cols = n > 4 ? 2 : 1, lines = (n + cols - 1) / cols;
@@ -1798,12 +2322,17 @@ public final class BattlePanel extends Presentation {
             float lx = x + ip, rx = x + w - ip;
             float base = y + ip + 3.2f * ku;
             shadowText(c, a.name, lx, base, 3.2f * ku, TEXT);
+            boolean status = cardTabs(c, rx, y + 0.7f * ku, 4.6f * ku);
             if (count > 1) {
                 text.setTextSize(3.2f * ku);
                 smallText(c, "\u00D7" + count, lx + width(text, a.name) + 1.2f * ku, base, 2.4f * ku, DIM);
             }
             line.setColor(Color.argb(60, 176, 192, 228));
             c.drawLine(lx, base + 1.2f * ku, rx, base + 1.2f * ku, line);
+            if (status) {
+                statusRows(c, a, lx, base + 2.2f * ku, rx - lx, y + ch - base - 3.2f * ku, 3 * ku);
+                return;
+            }
             float iconR = 2.3f * ku, iy = base + 2.6f * ku + iconR, step = 9.5f * ku;
             if (speciesSeen(a.name)) {
                 for (int e = 0; e < 5; e++) {
@@ -1830,13 +2359,9 @@ public final class BattlePanel extends Presentation {
                 labelled(c, "Steal", common == null ? null : common + " \u00D7" + a.st[1], lx, ly);
                 labelled(c, "Rare", rare == null ? null : rare + " \u00D7" + a.st[3], col2, ly);
                 ly += 3.4f * ku;
-                String d1 = item(a.dr[0]), d2 = item(a.dr[2]), r1 = item(a.dr[1]), r2 = item(a.dr[3]);
-                StringBuilder d = new StringBuilder();
-                if (d1 != null) d.append(d1);
-                if (d2 != null && !d2.equals(d1)) d.append(d.length() > 0 ? ", " : "").append(d2);
-                String rd = r1 != null && !r1.equals(d1) ? r1 : r2 != null && !r2.equals(d2) ? r2 : null;
-                labelled(c, "Drop", d.length() == 0 ? null : d.toString(), lx, ly);
-                labelled(c, "Rare", rd, col2, ly);
+                String[] d = drops(a);
+                labelled(c, "Drop", d[0], lx, ly);
+                labelled(c, "Rare", d[1], col2, ly);
                 ly += 3.4f * ku;
                 labelled(c, "AP", a.ap + "   (overkill " + a.apo + ")", lx, ly);
                 labelled(c, "Gil", Integer.toString(a.gil), col2, ly);
@@ -1854,6 +2379,350 @@ public final class BattlePanel extends Presentation {
         static String how(Actor a, int e) {
             return (a.el[0] & (1 << e)) != 0 ? "absorb" : (a.el[1] & (1 << e)) != 0 ? "null"
                     : (a.el[2] & (1 << e)) != 0 ? "resist" : (a.el[3] & (1 << e)) != 0 ? "weak" : null;
+        }
+
+        // ------------------------------------------------------------------ the Spotlight layout
+
+        /** The enemy slots in the order they came into this battle. Each keeps its card's place to the
+         *  battle's end, so the cards never move or grow when one is defeated. */
+        private final List<Integer> places = new ArrayList<>();
+
+        /** The enemies alone: a card for each on the left, the chosen one's weakness, items and
+         *  statuses large on the right. */
+        private void spotlight(Canvas c, int w, int h, long now, float dt) {
+            for (RectF k : rows) k.setEmpty();
+            for (RectF k : cardTabs) k.setEmpty();
+            int n = Math.min(enemies.size(), rows.length);
+            for (int i = 0; i < n; i++) if (!places.contains(enemies.get(i).slot)) places.add(enemies.get(i).slot);
+            float top = pad, full = h - 2 * pad, lw = Math.min(36 * u, w * 0.34f), cg = 1.4f * u;
+            int count = Math.max(3, places.size());
+            float ch = (full - (count - 1) * cg) / count;
+            for (int i = 0; i < n; i++) {
+                Actor a = enemies.get(i);
+                float y = top + places.indexOf(a.slot) * (ch + cg);
+                rows[i].set(pad, y, pad + lw, y + ch);
+                step(a, dt);
+                if (a.goneAt != 0) animating = true;
+                final RectF row = rows[i];
+                final boolean sel = i == selected;
+                fadedRow(c, a, row.left - 2 * u, row.top - 6 * u, row.right + 2 * u, row.bottom + 2 * u, now, (c2, t2) -> spotCard(c2, a, row, sel));
+            }
+            float x = pad + lw + pad;
+            trimmed(c, x, top, w - pad - x, full);
+            if (n > 0) spotDetails(c, enemies.get(Math.min(selected, n - 1)), x, top, w - pad - x, full, now);
+        }
+
+        /** A window with the gold rim. */
+        private void trimmed(Canvas c, float x, float y, float w, float h) {
+            window(c, x, y, w, h, null);
+            r.set(x, y, x + w, y + h);
+            line.setStrokeWidth(Math.max(1f, 0.25f * u));
+            line.setColor(Color.rgb(201, 162, 78));
+            c.drawRoundRect(r, 1.2f * u, 1.2f * u, line);
+        }
+
+        /** One enemy's card: its letter, name, HP; the statuses of those not chosen, where there is room. */
+        private void spotCard(Canvas c, Actor a, RectF at, boolean sel) {
+            float x = at.left, y = at.top, w = at.width(), h = at.height(), in = 1.6f * u;
+            if (sel) {   /* a soft gold glow around it */
+                for (int i = 3; i > 0; i--) {
+                    r.set(at);
+                    line.setStrokeWidth(i * 0.7f * u);
+                    line.setColor(Color.argb(46, 255, 200, 74));
+                    c.drawRoundRect(r, 1.2f * u, 1.2f * u, line);
+                }
+                trimmed(c, x, y, w, h);
+                r.set(at);
+                fill.setColor(Color.argb(110, 92, 112, 220));
+                c.drawRoundRect(r, 1.2f * u, 1.2f * u, fill);
+                line.setStrokeWidth(Math.max(1f, 0.3f * u));
+                line.setColor(Color.rgb(255, 224, 138));
+                c.drawRoundRect(r, 1.2f * u, 1.2f * u, line);
+            } else window(c, x, y, w, h, null);
+            float k = Math.min(1f, (h - 2 * gap) / (11.4f * u)), block = 11.4f * u * k;   /* two lines and the bar */
+            boolean chips = h > block + 7.5f * u;
+            float ty = y + (h - block - (chips ? 5.5f * u : 0)) / 2, ls = 6.4f * u * k;
+            if (art == null || !art.letter(c, a.slot, x + in + ls / 2, ty + 3.7f * u * k, ls)) marker(c, a.slot, x + in, ty + 0.5f * u * k, ls);
+            float tx = x + in + ls + 1.4f * u, tw = x + w - in - tx;
+            text.setTextSize(3.4f * u * k);
+            float nw = width(text, a.name);
+            shadowText(c, a.name, tx, ty + 3.2f * u * k, 3.4f * u * k * Math.min(1, tw / nw), a.hp == 0 ? DIM : TEXT);
+            boolean seen = hpSeen(a);
+            String hp = seen ? Integer.toString(Math.round(a.shownHp)) : "HP ???", of = seen ? " / " + a.mhp : "";
+            float hs = 3.8f * u * k, os = 2.7f * u * k;
+            text.setTextSize(hs);
+            float hw = width(text, hp);
+            text.setTextSize(os);
+            float fit = Math.min(1, tw / (hw + width(text, of))), hy = ty + 7.5f * u * k;
+            shadowText(c, hp, tx, hy, hs * fit, seen ? hpColor(a) : DIM);
+            if (seen) shadowText(c, of, tx + hw * fit, hy, os * fit, SOFT);
+            float bh = 1.7f * u * k, by = ty + block - bh;
+            bar(c, x + in, by, w - 2 * in, bh, seen && a.mhp > 0 ? a.shownHp / a.mhp : 0, seen && a.mhp > 0 ? a.trailHp / a.mhp : 0, Color.rgb(236, 110, 96), 0);
+            if (chips && !sel) statuses(c, a, x + in, by + bh + 1.6f * u, w - 2 * in, 3.6f * u);
+            final float px = x + w * 0.72f, py = chips ? ty - 0.4f * u : hy;   /* above the name where there is room: beside the HP it read as part of it */
+            live((lc, tn) -> fadedRow(lc, a, x, y - 6 * u, x + w, y + h, tn, (c2, t2) -> pops(c2, a.key, px, py, t2)));
+        }
+
+        /** The chosen enemy: what it is weak to on a panel in that element's colour, how it takes the
+         *  others, its items, its statuses, what it gives. Every part keeps its place. */
+        private void spotDetails(Canvas c, Actor a, float x0, float y0, float w0, float h0, long now) {
+            final float k = Math.min(u, Math.min(h0 / 95f, w0 / 72f));
+            float x = x0 + 2.6f * k, w = w0 - 5.2f * k, y = y0 + 2 * k;
+            int count = 0;
+            for (Actor e : enemies) if (e.name.equals(a.name) && e.goneAt == 0) count++;
+            String times = count > 1 ? "\u00D7" + count : "";
+            float ns = 5.4f * k;
+            text.setTextSize(ns);
+            float nw = width(text, a.name), room = w - (count > 1 ? 7 * k : 0) - (revealAll ? 11.2f * TAB * k : 0), nf = Math.min(1, room / nw);
+            shadowText(c, a.name, x, y + 5 * k, ns * nf, TEXT);
+            if (count > 1) smallText(c, times, x + nw * nf + 1.4f * k, y + 5 * k, 3.4f * k, SOFT);
+            boolean status = cardTabs(c, x + w, y + 0.2f * k, 5.6f * k);
+            y += 7.4f * k;
+            if (status) {
+                float chips = y0 + h0 - 2.8f * k;
+                clearText(true);
+                if (a.chips.isEmpty()) smallText(c, "No status effects", x, chips, 2.8f * k, MUTED);
+                else spotStatuses(c, a, x, chips - 3 * k, w, 4.6f * k);
+                statusRows(c, a, x, y + k, w, chips - 11 * k - y, 4.2f * k);
+                return;
+            }
+
+            float ph = 21 * k;
+            boolean seen = speciesSeen(a.name);
+            int[] weak = new int[5];
+            int nWeak = 0, nOther = 0;
+            for (int e = 0; seen && e < 5; e++) {
+                String how = how(a, e);
+                if ("weak".equals(how)) weak[nWeak++] = e;
+                else if (how != null) nOther++;
+            }
+            int from = nWeak > 0 ? ELEMENT_COLOR[weak[0]] : Color.rgb(120, 132, 190), to = nWeak > 1 ? ELEMENT_COLOR[weak[nWeak - 1]] : from;
+            r.set(x, y, x + w, y + ph);
+            fill.setColor(Color.BLACK);   /* a shader is drawn at the paint's alpha: opaque */
+            fill.setShader(new LinearGradient(x, 0, x + w, 0, withAlpha(blend(from, Color.BLACK, 0.3f), nWeak > 0 ? 0.75f : 0.3f),
+                    withAlpha(blend(to, Color.BLACK, 0.3f), nWeak > 1 ? 0.5f : 0.08f), Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, 1.4f * k, 1.4f * k, fill);
+            fill.setShader(null);
+            if (nWeak > 0) {
+                float rad = new float[] { 7.4f, 5.4f, 3.6f, 3f, 2.7f }[nWeak - 1] * k, ox = x + 2.4f * k + rad;
+                for (int i = 0; i < nWeak; i++, ox += 2.5f * rad) {   /* live: they glow */
+                    final int fe = weak[i];
+                    final float ecx = ox, ecy = y + ph / 2;
+                    live((lc, tn) -> element(lc, fe, "weak", ecx, ecy, rad, tn));
+                }
+                float tx = ox - rad + 0.6f * k, tw = x + w - 2 * k - tx;
+                StringBuilder s = new StringBuilder(), s2 = new StringBuilder();
+                int first = nWeak > 2 ? (nWeak + 1) / 2 : nWeak;   /* three or more: on two lines */
+                for (int i = 0; i < nWeak; i++) {
+                    StringBuilder on = i < first ? s : s2;
+                    on.append(on.length() > 0 ? ", " : "").append(ELEMENT_NAME[weak[i]]);
+                }
+                boolean lines = s2.length() > 0;
+                float size = (lines ? 5 : 8) * k;
+                shadowText(c, "WEAK TO", tx, y + (lines ? 6 : 7.2f) * k, 3.4f * k, GOLD);
+                text.setTextSize(size);
+                float f = Math.min(1, tw / Math.max(width(text, s.toString()), lines ? width(text, s2.toString()) : 0));
+                shadowText(c, s.toString(), tx, y + (lines ? 11.8f : 15.6f) * k, size * f, TEXT);
+                if (lines) shadowText(c, s2.toString(), tx, y + 17.4f * k, size * f, TEXT);
+            } else if (seen) shadowText(c, "No weakness", x + 3 * k, y + ph / 2 + 2 * k, 5.6f * k, SOFT);
+            else {
+                shadowText(c, "Weakness ???", x + 3 * k, y + ph / 2, 5.6f * k, SOFT);
+                smallText(c, "Shows with Sensor or Scan.", x + 3 * k, y + ph / 2 + 5 * k, 2.9f * k, SOFT);
+            }
+            y += ph + 2 * k;
+            clearText(true);   /* smaller text from here on */
+
+            if (nOther > 0) {
+                float step = w / Math.max(3, nOther), or = 2.5f * k, cx = x;
+                for (int e = 0; e < 5; e++) {
+                    String how = how(a, e);
+                    if (how == null || "weak".equals(how)) continue;
+                    element(c, e, how, cx + or, y + 3 * k, or, now);
+                    fitText(c, ELEMENT_NAME[e], cx + 2 * or + k, y + 2.4f * k, 2.5f * k, step - 2 * or - 1.4f * k, SOFT);
+                    fitText(c, "absorb".equals(how) ? "Absorbs" : "null".equals(how) ? "Immune" : "Resists", cx + 2 * or + k, y + 5.4f * k, 2.7f * k,
+                            step - 2 * or - 1.4f * k, "absorb".equals(how) ? GAIN : TEXT);
+                    cx += step;
+                }
+            } else if (seen) smallText(c, nWeak > 0 ? "Takes the other elements normally." : "Takes every element normally.", x, y + 4 * k, 2.8f * k, SOFT);
+            y += 8 * k;
+
+            if (revealAll) {
+                String common = item(a.st[0]), rare = item(a.st[2]);
+                spotItems(c, "Steal", common == null ? null : common + " \u00D7" + a.st[1], rare == null ? null : rare + " \u00D7" + a.st[3], x, y, w, k);
+                y += 16.8f * k;
+                String[] d = drops(a);
+                spotItems(c, "Drop", d[0], d[1], x, y, w, k);
+                y += 16.8f * k;
+            } else {
+                smallText(c, "Steal, drops and rewards: Enemy info", x, y + 4 * k, 2.9f * k, SOFT);
+                smallText(c, "\"Reveal all\" in Options.", x, y + 8 * k, 2.9f * k, SOFT);
+                y += 33.6f * k;
+            }
+
+            float foot = y0 + h0 - 2.8f * k;
+            if (a.chips.isEmpty()) smallText(c, "No status effects", x, foot - 6.4f * k, 2.8f * k, MUTED);
+            else spotStatuses(c, a, x, foot - 9.4f * k, w, 4.6f * k);
+            if (revealAll) {
+                float fx = x;
+                fx = spotPair(c, "AP", Integer.toString(a.ap), fx, foot, k);
+                fx = spotPair(c, "Overkill", Integer.toString(a.apo), fx, foot, k);
+                spotPair(c, "Gil", Integer.toString(a.gil), fx, foot, k);
+            }
+            clearText(false);
+        }
+
+        // ------------------------------------------------------------------ the card's Status page
+
+        /** The enemy card's page, kept until the other is touched: from enemy to enemy and fight to fight. */
+        private static boolean statusPage;
+        private final RectF[] cardTabs = { new RectF(), new RectF() };
+        private static final float TAB = 2.6f;   /* a tab's width in its height */
+
+        /** "Items" and "Status" at the card's top right; true when Status is the page. Only with
+         *  Enemy info on "Reveal all": what Status shows is known to no Sensor or Scan. */
+        private boolean cardTabs(Canvas c, float right, float y, float h) {
+            if (!revealAll) return false;
+            clearText(true);
+            for (int i = 0; i < 2; i++) {
+                boolean on = (i == 1) == statusPage;
+                float tw = TAB * h * 0.98f, x = right - (2 - i) * TAB * h;
+                highlight(c, x, y, tw, h, on ? Color.rgb(74, 86, 168) : Color.argb(120, 40, 46, 92));
+                if (on) {
+                    r.set(x, y, x + tw, y + h);
+                    line.setStrokeWidth(Math.max(1f, 0.2f * u));
+                    line.setColor(GOLD);
+                    c.drawRoundRect(r, 0.6f * u, 0.6f * u, line);
+                }
+                small.setTextAlign(Paint.Align.CENTER);
+                smallText(c, i == 0 ? "Items" : "Status", x + tw / 2, y + 0.69f * h, 0.6f * h, on ? TEXT : SOFT);
+                small.setTextAlign(Paint.Align.LEFT);
+                cardTabs[i].set(x, y - u, x + TAB * h, y + h + 2 * u);   /* easier to hit than it looks */
+            }
+            clearText(false);
+            return statusPage;
+        }
+
+        /** The statuses a player gives an enemy, by their place in "rs"; the four Breaks (4 to 7) are one entry when alike. */
+        private static final String[] RESIST = { "Death", "Zombie", "Petrify", "Poison", "Power Break", "Magic Break", "Armor Break", "Mental Break",
+                "Confuse", "Berserk", "Provoke", "Threaten", "Sleep", "Silence", "Darkness" };
+
+        /** What works on it, what it resists and is immune to, and its bribe: as large as fits the place. */
+        private void statusRows(Canvas c, Actor a, float x, float y, float w, float h, float size) {
+            StringBuilder[] by = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
+            boolean breaks = a.rs[4] == a.rs[5] && a.rs[5] == a.rs[6] && a.rs[6] == a.rs[7];
+            for (int i = 0; i < RESIST.length; i++)
+                if (!breaks || i < 4 || i > 7) resist(by, RESIST[i], a.rs[i]);
+            if (breaks) resist(by, "all Breaks", a.rs[4]);
+            resist(by, "Slow", a.rs[24]);
+            resist(by, "Doom", (a.rx & 1 << 14) != 0 ? 255 : 0);
+            List<Object[]> out = new ArrayList<>();
+            if (by[0].length() > 0) out.add(new Object[] { "Works", GAIN, by[0].toString() });
+            if (by[1].length() > 0) out.add(new Object[] { "Resists", GOLD, by[1].toString() });
+            if (by[2].length() > 0) out.add(new Object[] { "Immune", Color.rgb(250, 160, 140), by[2].toString() });
+            int blue = Color.rgb(150, 196, 250);
+            if (a.noBribe) out.add(new Object[] { "Bribe", blue, "Can't be bribed" });
+            else {   /* the game's own sum: 25 times its max HP in all always works, 15 times half the time */
+                long always = 25L * a.mhp - a.paid, half = 15L * a.mhp - a.paid;
+                String more = a.paid > 0 ? " more gil" : " gil", item = item(a.br[0]);
+                out.add(new Object[] { "Bribe", blue, always <= 0 ? "Any amount works now" : gil(always) + more + " always works"
+                        + (half > 0 ? ", " + gil(half) + " half the time" : "") });
+                if (item != null) out.add(new Object[] { "You get", blue, item + (a.br[1] > 1 ? ", about " + a.br[1] : "") });
+            }
+            clearText(true);
+            List<List<String>> lines = new ArrayList<>();
+            float lead = 1.3f, apart = 0.35f;
+            for (;; size *= 0.95f) {
+                lines.clear();
+                int n = 0;
+                small.setTextSize(size);
+                for (Object[] o : out) {
+                    List<String> l = wrap((String) o[2], w - 4.4f * size);
+                    lines.add(l);
+                    n += l.size();
+                }
+                if ((n * lead + (out.size() - 1) * apart) * size <= h || size < 1.2f * u) break;
+            }
+            float ty = y + size;
+            for (int i = 0; i < out.size(); i++) {
+                Object[] o = out.get(i);
+                smallText(c, (String) o[0], x, ty, size, (Integer) o[1]);
+                for (String l : lines.get(i)) {
+                    smallText(c, l, x + 4.4f * size, ty, size, TEXT);
+                    ty += lead * size;
+                }
+                ty += apart * size;
+            }
+            clearText(false);
+        }
+
+        private static void resist(StringBuilder[] by, String name, int off) {
+            StringBuilder s = by[off == 0 ? 0 : off < 100 ? 1 : 2];
+            s.append(s.length() > 0 ? ", " : "").append(off > 0 && off < 100 ? name + " " + off + "%" : name);
+        }
+
+        private static String gil(long n) { return String.format(java.util.Locale.US, "%,d", n); }
+
+        /** The list in lines no wider than this, at the small text's size now, broken after commas. */
+        private List<String> wrap(String s, float max) {
+            List<String> out = new ArrayList<>();
+            String line = "";
+            for (String part : s.split("(?<=, )")) {
+                if (!line.isEmpty() && width(small, (line + part).trim()) > max) { out.add(line.trim()); line = ""; }
+                line += part;
+            }
+            out.add(line.trim());
+            return out;
+        }
+
+        /** Its statuses on the line above the foot, and on a second above that when they need it; what
+         *  still does not fit as "+n". */
+        private void spotStatuses(Canvas c, Actor a, float x, float y, float w, float ch) {
+            small.setTextSize(ch * 0.68f);
+            float full = 0, cx = x;
+            for (String s : a.chips.keySet()) full += width(small, s) + 2.2f * u;
+            boolean last = full <= w;
+            float ly = last ? y : y - ch - 0.8f * u;
+            int left = a.chips.size();
+            for (Map.Entry<String, float[]> e : ordered(a)) {
+                small.setTextSize(ch * 0.68f);
+                float tw = width(small, e.getKey()) + 1.6f * u, more = full > w && left > 1 ? width(small, "+" + left) + u : 0;
+                if (!last && cx + tw > x + w) { last = true; cx = x; ly = y; }
+                if (last && cx + tw > x + w - more) { smallText(c, "+" + left, cx, ly + ch * 0.76f, ch * 0.68f, DIM); return; }
+                chip(c, e.getKey(), e.getValue(), cx, ly, tw, ch);
+                cx += tw + 0.6f * u;
+                left--;
+            }
+        }
+
+        private float spotPair(Canvas c, String what, String value, float x, float y, float k) {
+            smallText(c, what, x, y, 2.8f * k, GOLD);
+            x += width(small, what) + 1.2f * k;
+            smallText(c, value, x, y, 3.7f * k, TEXT);
+            return x + width(small, value) + 3.4f * k;
+        }
+
+        /** A heading on the menus' purple band, then the common item and the rare one. */
+        private void spotItems(Canvas c, String what, String common, String rare, float x, float y, float w, float k) {
+            if (art != null) art.band(c, x, y, w, 4.6f * k, 255);
+            r.set(x, y, x + 0.5f * k, y + 4.6f * k);
+            fill.setColor(GOLD);
+            c.drawRect(r, fill);
+            smallText(c, what, x + 1.8f * k, y + 3.4f * k, 3 * k, TEXT);
+            float lw = 13 * k;
+            smallText(c, "Common", x, y + 9.4f * k, 2.9f * k, GOLD);
+            fitText(c, common == null ? "\u2014" : common, x + lw, y + 9.4f * k, 4 * k, w - lw, common == null ? MUTED : TEXT);
+            smallText(c, "Rare", x, y + 14.6f * k, 2.9f * k, GOLD);
+            fitText(c, rare == null ? "\u2014" : rare, x + lw, y + 14.6f * k, 4 * k, w - lw, rare == null ? MUTED : TEXT);
+        }
+
+        /** { what it drops, its rare drop }, null for none. */
+        private String[] drops(Actor a) {
+            String d1 = item(a.dr[0]), d2 = item(a.dr[2]), r1 = item(a.dr[1]), r2 = item(a.dr[3]);
+            StringBuilder d = new StringBuilder();
+            if (d1 != null) d.append(d1);
+            if (d2 != null && !d2.equals(d1)) d.append(d.length() > 0 ? ", " : "").append(d2);
+            String rd = r1 != null && !r1.equals(d1) ? r1 : r2 != null && !r2.equals(d2) ? r2 : null;
+            return new String[] { d.length() == 0 ? null : d.toString(), rd };
         }
 
         // ------------------------------------------------------------------ element symbols

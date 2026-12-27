@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: App version
-      placeholder: 0.1.0 (Options shows it)
+      placeholder: 0.1.2 (Options shows it)
     validations:
       required: true
   - type: dropdown

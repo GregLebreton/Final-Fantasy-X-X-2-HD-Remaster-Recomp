@@ -126,6 +126,7 @@ final class OnDevice {
                     "--tc", tc.getPath(), "--clang", bin + "/libexe_clang.so", "--lld", bin + "/libexe_lld.so",
                     "--convert", bin + "/libexe_convert.so", "--pool", bin + "/libexe_pool.so", "--libs", bin,
                     "--watch", "--jobs", String.valueOf(jobs(c)), "--stamp", asset(c, "convert.version")));
+            if (BigFile.picked(new File(dir, g.data))) cmd.add("--no-archive");   /* GameFiles checked it: the build has no way to it, nor use for it */
             ProcessBuilder pb = new ProcessBuilder(cmd).directory(c.getFilesDir()).redirectErrorStream(true);
             Map<String, String> env = pb.environment();
             env.put("LD_LIBRARY_PATH", tc + "/lib");
@@ -240,8 +241,17 @@ final class OnDevice {
     }
 
     /** Copies what the games in the chosen folder need. The folder is only read. Files already
-     *  copied whole are kept, so a copy that was stopped goes on. */
-    static void copy(Context c, Uri tree, Progress p) throws Exception {
+     *  copied whole are kept, so a copy that was stopped goes on. play: the archives stay where they
+     *  are and are played from there (Picked); only the small files are copied. */
+    static void copy(Context c, Uri tree, boolean play, Progress p) throws Exception {
+        try { copyFrom(c, tree, play, p); }
+        catch (SecurityException | IllegalArgumentException | IllegalStateException | java.io.FileNotFoundException e) {
+            android.util.Log.w("ffx", "folder not readable", e);
+            throw new Problem("The folder can't be read. Is the SD card or drive still connected? Then choose the folder again.");
+        }
+    }
+
+    private static void copyFrom(Context c, Uri tree, boolean play, Progress p) throws Exception {
         ContentResolver cr = c.getContentResolver();
         File to = Games.folder(c);
         p.at("Looking at the folder", 0);
@@ -259,17 +269,25 @@ final class OnDevice {
         Doc data = find(top, "data"), magic = find(top, "magicFiles");
         List<Doc> inData = data == null ? List.of() : list(cr, tree, data.id), inMagic = magic == null ? List.of() : list(cr, tree, magic.id);
         boolean any = false;
+        Map<String, Doc> stay = new LinkedHashMap<>();
+        List<Games.Game> brought = new ArrayList<>();
         for (Games.Game g : Games.ALL) {
             Doc exe = find(top, g.exe), vbf = find(inData, g.data.substring(g.data.indexOf('/') + 1)), spells = find(inMagic, g.magic.substring(g.magic.indexOf('/') + 1));
             if (exe == null || vbf == null || spells == null) continue;   /* this game was not brought along */
             any = true;
             all.put(g.exe, exe);
             for (Doc d : list(cr, tree, spells.id)) if (!d.dir) all.put(g.magic + "/" + d.name, d);
-            all.put(g.data, vbf);
+            brought.add(g);
+            if (play) stay.put(vbfName(g), vbf); else all.put(g.data, vbf);
         }
         if (!any) throw new Problem("That copy is not complete: beside FFX.exe it needs data/FFX_Data.vbf and the magicFiles/FFX folder.");
         for (Map.Entry<String, Doc> e : all.entrySet())
             if (e.getValue() == null) throw new Problem("That copy is not complete: " + e.getKey() + " is missing.");
+
+        for (Doc d : stay.values()) {
+            try { Picked.test(c, DocumentsContract.buildDocumentUriUsingTree(tree, d.id)); }
+            catch (IOException e) { throw new Problem(d.name + " can't be played from there: " + e.getMessage() + ". You can still copy the files into the app."); }
+        }
 
         long total = 0, need = 0;
         for (Map.Entry<String, Doc> e : all.entrySet()) {
@@ -290,7 +308,13 @@ final class OnDevice {
             else copy(cr, tree, d, f, n -> p.at(text, (int) ((done[0] += n) * 1000 / sum)));
             p.at(text, (int) (done[0] * 1000 / sum));
         }
+        for (Games.Game g : brought) {   /* last, when everything else is in place */
+            if (play) Picked.keep(c, vbfName(g), DocumentsContract.buildDocumentUriUsingTree(tree, stay.get(vbfName(g)).id));
+            else Picked.forget(c, vbfName(g));
+        }
     }
+
+    private static String vbfName(Games.Game g) { return g.data.substring(g.data.indexOf('/') + 1); }
 
     /** Copied before: the small files are copied again all the same (another store's exe may have
      *  the same size); GameFiles checks what is in them. */
@@ -304,8 +328,15 @@ final class OnDevice {
         try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id)); OutputStream out = new FileOutputStream(part)) {
             if (in == null) throw new IOException(d.name + " cannot be opened");
             byte[] b = new byte[1 << 20];
-            for (int n; (n = in.read(b)) > 0; ) {
-                if (stop) break;
+            for (;;) {
+                int n;
+                try { n = in.read(b); }
+                catch (IOException e) {
+                    android.util.Log.w("ffx", d.name + " not read", e);
+                    part.delete();
+                    throw new Problem("The folder stopped answering at " + d.name + ". Is the SD card or drive still connected? Files already copied are kept.");
+                }
+                if (n <= 0 || stop) break;
                 out.write(b, 0, n);
                 p.copied(n);
             }

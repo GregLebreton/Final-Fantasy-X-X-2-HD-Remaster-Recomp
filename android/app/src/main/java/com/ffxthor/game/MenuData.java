@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Log;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 
 /**
  * The words and recipes behind the menu screens, read at run time from the game's own tables in
@@ -38,7 +37,21 @@ final class MenuData {
         }
     }
 
-    private Table ability, gear, command, item, menu;
+    private Table ability, gear, command, item, menu, treasure, find, key;
+
+    private static final String[] OWNER = { "Tidus", "Yuna", "Auron", "Kimahri", "Wakka", "Lulu", "Rikku" };
+    /** What a treasure of the game's table holds: gil, items, a key item, or whose weapon or armor. */
+    String treasure(int id) {
+        if (treasure == null || treasure.at(id) < 0) return "";
+        int e = treasure.at(id), kind = treasure.b[e], count = treasure.b[e + 1] & 0xff, what = u16(treasure.b, e + 2);
+        if (kind == 2) return (count > 1 ? count + " x " : "") + item(what);
+        if (kind == 10) return key == null ? "A key item" : key.text(what & 0xFFF, 0);
+        if (kind != 5) return String.format(java.util.Locale.US, "%,d gil", count * 100);
+        int g = find == null ? -1 : find.at(what), who = g < 0 ? 9 : find.b[g + 1];
+        String thing = g >= 0 && (find.b[g + 2] & 1) != 0 ? "Armor" : "A weapon";
+        return who < 0 || who > 6 ? "Equipment" : thing + " for " + OWNER[who];
+    }
+
     private final Table[] monster = new Table[3];
     Recipe[] custom, teach;
 
@@ -80,7 +93,7 @@ final class MenuData {
 
     private static MenuData load(File vbf) throws Exception {
         MenuData m = new MenuData();
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             GameFont.Archive a = new GameFont.Archive(f);
             m.ability = new Table(a.read(TEXT + "a_ability.bin"));
             m.gear = new Table(a.read(TEXT + "w_name.bin"));
@@ -90,6 +103,11 @@ final class MenuData {
             for (int i = 0; i < 3; i++) m.monster[i] = new Table(a.read(TEXT + "monster" + (i + 1) + ".bin"));
             m.custom = recipes(new Table(a.read(DATA + "kaizou.bin")));
             m.teach = recipes(new Table(a.read(DATA + "sum_grow.bin")));
+            try {
+                m.treasure = new Table(a.read(DATA + "takara.bin"));
+                m.find = new Table(a.read(DATA + "buki_get.bin"));
+                m.key = new Table(a.read(TEXT + "important.bin"));
+            } catch (Exception e) { Log.w("ffx", "treasure tables not loaded", e); }
         }
         return m;
     }

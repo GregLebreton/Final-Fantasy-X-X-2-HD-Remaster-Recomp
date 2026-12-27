@@ -9,7 +9,6 @@ import android.graphics.RectF;
 import android.util.Log;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 
 /**
  * Pieces of the game's own battle and menu art, read from the player's game files when the panel
@@ -66,7 +65,7 @@ final class GameArt {
     }
 
     private static GameArt load(File vbf) throws Exception {
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             GameFont.Archive a = new GameFont.Archive(f);
             byte[] b = a.read(BATTLE);
             Bitmap battle = GameFont.dxt5(b, b.length - 1024 * 1024, 1024, 1024);

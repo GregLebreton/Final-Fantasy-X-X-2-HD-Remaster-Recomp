@@ -327,3 +327,17 @@ taken. If a name or finding is used, credit it, and the Fahrenheit team for the 
 - **A bug in the original game:** more than 16 hits on one target in one command can overwrite memory. Rare by its account.
 - **Mini-map:** its on/off, camera and place on the screen have names, if that idea comes back.
 - **Mods:** it replaces files from a `mods` folder. A pattern for mod support here, if that comes.
+
+## FFX-2: Spoiler-free that follows Scan (not started)
+
+Today Spoiler-free hides an enemy's HP, weaknesses and items in FFX-2 for good. It could show them once the enemy was scanned
+in the fight. Moves that must count: the Gun Mage's Scan (levels 2 and 3 turn the model and allow allies), Scan by Rikku's
+Machina Maw, and Ma'at's Feather by Paine's Full Throttle. Needed first: where the game keeps the move being used and its
+target, found in a fight with a Gun Mage. The app does not read either yet.
+
+## FFX: hiding the battle display on the top screen (looked up 2026-12-26, nothing tried)
+
+ffx-rust names the routines that draw it: `0x896450` the party's names, HP, MP and Overdrive gauges, `0x8A0590` the turn order.
+Both only draw, by its notes, so skipping them should leave the fight itself alone. By the same notes the turn order is not
+drawn while `0x0133D6E0` is 1; what else reads that value is not known. To check: choosing a party member as a target, healing
+previews, Overdrive input, tutorials. A new wrapped routine means players build FFX again. FFX-2 has no such names yet.

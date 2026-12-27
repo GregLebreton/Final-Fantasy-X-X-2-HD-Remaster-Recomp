@@ -1,7 +1,7 @@
 # 60 fps: what the FFX-60fps mod shows, and what fits here
 
 Investigated 2026-12-26, by reading the source (https://github.com/peternguyenst/FFX-60fps, Apache-2.0, last pushed 2026-11-02). Nothing copied, nothing built, the mod not run.
-Status: research; step 1 (measure only) written 2026-12-26 (`runtime/host/ffx_extra.c`, `FFX_EXTRA`), built as `lean4` on the Thor, not measured yet: testing paused.
+Status: research; step 1 (measure only) written 2026-12-26 (`runtime/host/ffx_extra.c`, `FFX_EXTRA`), built as `lean4` on the Thor, measured the same day (below). Nothing for players yet: 30 fps stays the normal mode.
 The rule: 30 fps stays the proper mode; 60 is optional and only offered once it is genuinely ready. Timing, accuracy and stability come first. Judged by long sessions (`sustain.py`): a setting that keeps 30 for longer beats one that reaches 60, or 30, for a few minutes.
 
 ## How it works
@@ -44,6 +44,21 @@ The split of the game thread is unknown, blending and the second limb step are n
 | FFX airship | 27.3 to 34.0 | 11.6 |
 | FFX-2 battle | 30.6 to 40.0 | 11.1 |
 | FFX-2 camp | 32.7 to 42.3 | 14.5 |
+
+## Cost, measured 26 December 2026
+
+FFX on the Thor, `FFX_EXTRA=2`: the game steps 30 times a second as always, and every step is shown twice. The extra frames are plain repeats, with no in-between movement, so this is only the cost of drawing twice.
+
+| Scene | Frames shown a second | Game steps a second | Work a frame, ms of 16.7 |
+| --- | --- | --- | --- |
+| Kilika Woods, walking area | 59.94 | 29.97 | about 12.4 |
+| Kilika battle | 59.94 | | about 11.6 |
+| Airship, at the start | 59.95 | | about 13.9 |
+| Airship, 12 minutes | about 59.9 (59.26 with two loading spells) | about 29.95 | settles at 16.2 to 16.3 |
+
+- Game speed stays right: the steps did not change.
+- The airship held for 12 minutes but ended with almost no room left. Anything heavier, or the work of the in-between movement itself, would drop frames there.
+- Not measured: temperature (the logging in the long run failed), heavy spells, summons, FFX-2, GOG files.
 
 ## Suggested order
 

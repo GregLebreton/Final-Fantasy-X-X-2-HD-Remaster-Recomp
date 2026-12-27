@@ -92,7 +92,7 @@ final class GameFiles {
         names.add(data);
         for (String n : names) {
             File f = new File(dir, n);
-            s.append(' ').append(f.length()).append(':').append(f.lastModified());
+            s.append(' ').append(BigFile.length(f)).append(':').append(BigFile.modified(f));
         }
         File m = new File(dir, magic);
         String[] in = m.list();
@@ -106,7 +106,9 @@ final class GameFiles {
         need.add(data);
         for (String n : files.keySet()) if (n.startsWith(magic + "/")) need.add(n);
         if (!new File(dir, exe).isFile()) missing.add(exe);
-        for (String n : need) if (!new File(dir, n).isFile()) missing.add(n);
+        if (BigFile.picked(new File(dir, data)) && !BigFile.there(new File(dir, data)) && new File(dir, exe).isFile())
+            return new Result(false, "", "plays from a folder that is not there now. Connect the SD card or drive and tap the game, or choose the folder again if it was moved.");
+        for (String n : need) if (!BigFile.there(new File(dir, n))) missing.add(n);
         if (!missing.isEmpty()) return new Result(false, "", "is missing " + names(missing, magic));
 
         String store = "";
@@ -137,8 +139,9 @@ final class GameFiles {
                 File f = new File(dir, n);
                 if (w == null) continue;
                 if (!w.header.isEmpty()) {
-                    if (f.length() < w.size || sampleBlanks(f) > w.blank) incomplete.add(n);
-                    else if (f.length() != w.size || !w.header.equals(header(f))) mods = true;
+                    long size = BigFile.length(f);
+                    if (size < w.size || sampleBlanks(f) > w.blank) incomplete.add(n);
+                    else if (size != w.size || !w.header.equals(header(f))) mods = true;
                     continue;
                 }
                 byte[] d = read(f);
@@ -204,7 +207,7 @@ final class GameFiles {
     private static int sampleBlanks(File f) throws IOException {
         int n = 0;
         byte[] b = new byte[BLOCK];
-        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+        try (BigFile r = new BigFile(f)) {
             long size = r.length();
             if (size < BLOCK) return SAMPLES;
             for (int i = 0; i < SAMPLES; i++) {
@@ -218,7 +221,7 @@ final class GameFiles {
 
     /** SHA-256 of an archive's header, which lists every file inside with an MD5 each. */
     private static String header(File f) throws IOException {
-        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+        try (BigFile r = new BigFile(f)) {
             byte[] h = new byte[8];
             r.readFully(h);
             if (h[0] != 'S' || h[1] != 'R' || h[2] != 'Y' || h[3] != 'K') return "";

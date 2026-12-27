@@ -23,7 +23,7 @@ No default changes and nothing is removed. The stored names stay, so everybody's
 
 | Setting | Goes to | Game (code) | Default | Takes effect |
 |---|---|---|---|---|
-| Enemy info | Gameplay | both | Scan / Sensor | next game start |
+| Enemy info | Gameplay | both | Reveal all (v0.1.0: Scan / Sensor) | next game start |
 | Skip tutorials | Gameplay | FFX only | Off | next game start |
 | Turbo speed | Gameplay | FFX only | 4x | next game start |
 | Turbo in battles | Gameplay | FFX only | On | next game start |
@@ -31,6 +31,8 @@ No default changes and nothing is removed. The stored names stay, so everybody's
 | FPS counter | Graphics | both | Shown | next game start; a tap on it works while playing |
 | Steam sign-in, Send to Steam, the list | Achievements | both | Send: Off | at once |
 | FFX-2 touch changes | Experimental | FFX-2 only | Off | next game start |
+| Updates: check now | System | both | | shareable app only; downloads after a yes |
+| Look for updates | System | both | On | when the app opens; shareable app only |
 | Game file state | System | each | | checked when the app starts |
 
 - The start screen's Achievements button stays as well.

@@ -6,6 +6,7 @@
 # see tools/pack_ondevice.py). PY: a Python with capstone and pefile.
 # FFX_SIGNING: the properties file of the release key (android/app/build.gradle.kts); the APK then goes to
 # build/release/. Without it the debug key signs, for testing only.
+# FOLDER_TEST=1 (2, 3...): a test version with a package of its own, beside the public one.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))
 DEV_TOOLS=${DEV_TOOLS:-$(cd ~ && (pwd -W 2>/dev/null || pwd))/dev-tools}
@@ -21,9 +22,9 @@ fi
 mkdir -p "$DIR"
 OUT="$HERE/android/app/build/outputs/apk/$KIND/app-$KIND.apk"
 rm -f "$OUT"
-( cd "$HERE/android" && "$(ls -d "$DEV_TOOLS"/gradle-*/bin/gradle | tail -1)" --no-daemon --console=plain -q -Pondevice=true clean "$TASK" )
+( cd "$HERE/android" && "$(ls -d "$DEV_TOOLS"/gradle-*/bin/gradle | tail -1)" --no-daemon --console=plain -q -Pondevice=true ${FOLDER_TEST:+-PfolderTest=true} clean "$TASK" )
 V=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$HERE/android/app/build.gradle.kts")
-APK="$DIR/ffx-recomp-$V-android-arm64.apk"
+APK="$DIR/ffx-recomp-$V${FOLDER_TEST:+-foldertest$FOLDER_TEST}-android-arm64.apk"
 cp "$OUT" "$APK"
 "$PY" "$HERE/tools/apk_check.py" "$APK"
 ls -la "$APK"

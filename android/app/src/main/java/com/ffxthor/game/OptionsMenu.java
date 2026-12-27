@@ -60,7 +60,12 @@ final class OptionsMenu extends View {
 
     /** An on or off setting as the app has always kept it: a boolean, false unless chosen. */
     static Row flag(SharedPreferences p, String name, int game, String key, boolean trueFirst, String a, String b) {
-        return new Row(name, game).picks(trueFirst ? 1 : 0, () -> p.getBoolean(key, false) == trueFirst ? 0 : 1,
+        return flag(p, name, game, key, trueFirst, false, a, b);
+    }
+
+    /** The same for a setting that is `normal` until the player changes it. */
+    static Row flag(SharedPreferences p, String name, int game, String key, boolean trueFirst, boolean normal, String a, String b) {
+        return new Row(name, game).picks(trueFirst == normal ? 0 : 1, () -> p.getBoolean(key, normal) == trueFirst ? 0 : 1,
                 i -> p.edit().putBoolean(key, (i == 0) == trueFirst).apply(), a, b);
     }
 
@@ -257,7 +262,17 @@ final class OptionsMenu extends View {
     /* what can be touched, as drawn last (in the 1920 x 1080 the menu is drawn in) */
     private static final class Spot { RectF r; Runnable go; }
     private final List<Spot> spots = new ArrayList<>();
-    private void spot(float l, float t, float r, float b, Runnable go) { Spot s = new Spot(); s.r = new RectF(l, t, r, b); s.go = go; spots.add(s); }
+    private void spot(float l, float t, float r, float b, Runnable go) {
+        if (inList) { t = Math.max(t - off, LISTTOP); b = Math.min(b - off, floor()); if (b <= t) return; }
+        Spot s = new Spot(); s.r = new RectF(l, t, r, b); s.go = go; spots.add(s);
+    }
+
+    /* the rows scroll when a page has more than fit: after the chosen row, or by a finger */
+    private static final float LISTTOP = 116;
+    private float floor() { return alone ? 850 : 974; }   /* one screen: the chosen setting's text needs its place below */
+    private float off, offTo, offMax;
+    private int offRow = -1, offPage = -1;
+    private boolean inList;                /* spots of the rows: placed as scrolled, and only where they show */
     private float downX, downY, lastY;
     private boolean dragged;
 
@@ -270,6 +285,7 @@ final class OptionsMenu extends View {
             case MotionEvent.ACTION_MOVE:
                 if (Math.hypot(x - downX, y - downY) > 28) dragged = true;
                 if (dragged && sheet != null && ask == null) scroll(lastY - y);
+                else if (dragged && ask == null && offMax > 0 && downX > LEFT) { off = offTo = Math.max(0, Math.min(offTo + lastY - y, offMax)); invalidate(); }
                 lastY = y;
                 return true;
             case MotionEvent.ACTION_UP:
@@ -334,6 +350,13 @@ final class OptionsMenu extends View {
         android.graphics.Path a = new android.graphics.Path();
         float d = right ? s : -s;
         a.moveTo(x + d, y); a.lineTo(x - d, y - s * 1.05f); a.lineTo(x - d, y + s * 1.05f); a.close();
+        c.drawPath(a, p);
+    }
+
+    private void more(Canvas c, float x, float y, int d) {
+        android.graphics.Path a = new android.graphics.Path();
+        a.moveTo(x, y + d * 8); a.lineTo(x - 17, y - d * 8); a.lineTo(x + 17, y - d * 8); a.close();
+        p.setColor(GOLD);
         c.drawPath(a, p);
     }
 
@@ -408,13 +431,26 @@ final class OptionsMenu extends View {
         }
         if (at < 0) at = top[row];
         long t = System.nanoTime();
+        offMax = Math.max(0, y - (PITCH - ROWH) - floor());
+        boolean turnedTo = page != offPage;
+        if (turnedTo || row != offRow) {
+            offPage = page;
+            offRow = row;
+            if (turnedTo) offTo = 0;
+            offTo = row == 0 ? 0 : Math.min(Math.max(offTo, top[row] + ROWH + 30 - floor()), top[row] - 190);
+        }
+        offTo = Math.max(0, Math.min(offTo, offMax));
+        off = turnedTo ? offTo : off + (offTo - off) * (1 - (float) Math.exp(-Math.min(0.1f, (t - drawn) / 1e9f) * 22));
+        if (Math.abs(offTo - off) < 0.6f) off = offTo; else postInvalidateOnAnimation();
         at += (top[row] - at) * (1 - (float) Math.exp(-Math.min(0.1f, (t - drawn) / 1e9f) * 28));
         drawn = t;
         if (Math.abs(top[row] - at) < 0.6f) at = top[row]; else postInvalidateOnAnimation();
         if (in < 1 || since(flash, 220) < 1) postInvalidateOnAnimation();
 
         c.save();
-        c.translate((1 - in) * 26, 0);
+        if (offMax > 0) c.clipRect(LEFT + 3, LISTTOP, 1920, floor() + 6);
+        c.translate((1 - in) * 26, -off);
+        inList = true;
         group = -1;
         for (int i = 0; i < top.length; i++) {
             Row o = g.rows.get(i);
@@ -468,7 +504,12 @@ final class OptionsMenu extends View {
             } else if (o.value != null) say(c, p, serif, o.value.get(), r - 28, base, 36, o.act == null ? DIM : Color.WHITE, Paint.Align.RIGHT);
         }
         c.restore();
-        if (alone) wrap(c, p, serif, now().what, l, Math.min(y + 50, 950), r - l, 34, 42, TEXT);
+        inList = false;
+        if (offMax > 0) {   /* more above, more below */
+            if (off > 4) more(c, (l + r) / 2, LISTTOP - 14, -1);
+            if (off < offMax - 4) more(c, (l + r) / 2, floor() + 22, 1);
+        }
+        if (alone) wrap(c, p, serif, now().what, l, Math.min(y, floor() + 10) + 50, r - l, 34, 42, TEXT);
 
         foot(c, l, r);
         if (sheet != null) drawSheet(c, l, r);

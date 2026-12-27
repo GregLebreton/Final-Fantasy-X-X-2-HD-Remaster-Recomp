@@ -159,8 +159,10 @@ static void k_RaiseException(void) {
 /* ReadFile on standard input: FFX is a windowed program, which on Windows has no console, so a
  * read there ends at once with nothing. win32hle reads the host's stdin, which blocks (and,
  * holding the machine lock, stops every guest thread). */
+int ffx_folder_read(void);
 static void k_ReadFile(void) {                             /* (h, buf, n, &read, overlapped) */
     if (A32(0) == 0x11u) { if (A32(3)) MEM32(A32(3)) = 0; RET(1, 5); }
+    if (ffx_folder_read()) RET(1, 5);                      /* ffx_files.c: an archive in a picked folder */
     uint32_t a[5] = { A32(0), A32(1), A32(2), A32(3), A32(4) };
     RET(ffx_call_shim(fn("ReadFile"), 5, a), 5);
 }

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Log;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 
 /**
  * What each Sphere Grid node holds, read at run time from the game's own node table in the
@@ -75,7 +74,7 @@ final class GridData {
      *  mask (word 8), the ability (9), the amount (10). */
     private static GridData load(File vbf) throws Exception {
         byte[] b;
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             b = new GameFont.Archive(f).read(TABLE);
         }
         int first = u16(b, 8), last = u16(b, 10), esz = u16(b, 12), total = u16(b, 14), data = 0x14;

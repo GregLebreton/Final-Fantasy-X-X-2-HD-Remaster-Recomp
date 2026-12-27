@@ -47,12 +47,32 @@
 #define ITEM_BIN_PTR 0x0112A940u
 #define TURN_LIST    0x0112AA00u   /* 32 entries: u8 who, u8, u16 ticks */
 #define TURN_PREVIEW 0x0112C9E6u   /* u8, the list holds the highlighted command's preview */
+/* choosing a target (names: ffx-rust; checked in battle dumps of 2026-12-15) */
+#define BTL_WIN_OPEN 0x023CC08Cu   /* u32, not 0 while someone's commands are up */
+#define BTL_WIN_DEPTH 0x023CC092u  /* u16, which of the windows has the cursor */
+#define BTL_WINDOWS  0x0133C950u   /* 0xF0 bytes each: +2 u8 its kind, 1 choosing a target */
+#define TARGET_CHR   0x0133D1F4u   /* u16, the one the cursor is on: party slot, or 20 + enemy slot */
+#define TARGET_MASK  0x0133D178u   /* u32, a bit for each one marked */
+/* what the top screen draws, and random battles (ffx_tweaks.c) */
+#define PARTY_WIN_SHOWN 0x00C58EF4u /* u8, the party's names, HP and MP are drawn */
+#define CTB_WIN_LEFT 0x00B5F440u   /* float 1637, only the turn order's drawing reads it */
+#define CTB_WIN_RIGHT 0x00B5F448u  /* float 1765, the same */
+#define ENCOUNT_MODE 0x00C421D8u   /* u32, 0 no random battles, 1 normal, 2 a step counts as ten */
 #define PARTY_PTR    0x011334D4u
 #define ENEMY_PTR    0x01134468u
 #define NAMES        0x01132DDCu
 /* the save data, kept while playing (checked against a battle's memory on the Thor) */
 #define SAVE_TIME    0x0112CB4Cu   /* u32, seconds of play */
 #define SAVE_GIL     0x011307D8u   /* u32 */
+#define YN_MAP_SYSTEM 0x0193BF80u  /* -> the field: +0 its map (+8 the scene: mini-map models), +4 the guide */
+#define GUIDE_FLAGS  0x00C5E350u   /* u32, bit 0: the mini-map may show */
+#define GUIDE_SIZE   0x00C5E358u   /* i32, the mini-map's width on the screen */
+#define MINIMAP_VIEW 0x00CCB9D8u   /* -> the mini-map's drawing: +0x78 u8, on */
+#define GUIDE_ON     0x00C5E478u   /* u32, 0: the mini-map is off altogether */
+#define ATEL_CTRL    0x01325BA0u   /* the field script's control block: +0xC.. worker counts, +0x1C workers, +0x48 event */
+#define SAVE_DATA    0x0112CA90u   /* +0xE the area's name number (+0xD4 when +0xD6 is set) */
+#define MACRO_DIC    0x01869EB0u   /* -> the first word table: +0x2C -> the areas' names */
+#define SAVE_PRIMERS 0x011307A0u   /* u32, a bit per Al Bhed Primer, I first */
 #define SAVE_PARTY   0x011307E8u   /* u8 character ids, 0xFF empty; the first 3 in front */
 #define PLY_SAVE     0x0113205Cu   /* a record per character, by id: +0x1C HP, +0x20 MP, +0x24 max HP, +0x28 max MP */
 #define ITEM_IDS     0x0113095Cu   /* u16 x112, 0xFF empty */

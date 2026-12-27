@@ -43,6 +43,7 @@ for name in ('game', 'files', 'work', 'out', 'tc', 'clang', 'lld', 'libs'):
 ap.add_argument('--jobs', type=int, default=0)
 ap.add_argument('--stamp', default='')
 ap.add_argument('--watch', action='store_true', help='stop when standard input closes: the app that started this is gone')
+ap.add_argument('--no-archive', action='store_true', help='the .vbf is not in --files: the app checked it where it is (the build never uses it)')
 ap.add_argument('--convert-only', action='store_true', help='stop before compiling (to compare the C)')
 ap.add_argument('--convert', default='', help='the fast converter; without it and --pool the original way is used')
 ap.add_argument('--pool', default='', help='the fast compiler')
@@ -346,7 +347,7 @@ def main():
     print('@ 0 Checking your game files', flush=True)
     jobs = A.jobs or max(1, (os.cpu_count() or 4) - 2)
     try:
-        copy = release.check(A.files, A.game)
+        copy = release.check(A.files, A.game, archives=not A.no_archive)
     except release.ReleaseError as e:
         raise BuildError(str(e))
     log(f'{copy.name}, {jobs} at once')

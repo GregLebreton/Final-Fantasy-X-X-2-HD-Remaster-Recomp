@@ -817,7 +817,7 @@ final class X2Screens {
             v.fitText(c, a.name, ix, y + 4.2f * u, 4f * u, 23 * u, PINK);
             v.statuses(c, a, 28 * u, y + 0.9f * u, right - 28 * u, 4 * u);
             v.label = null;
-            v.fitText(c, "Turn on \"Show enemy info\" in Settings for HP, weaknesses and items.", ix, y + 10.4f * u, 3f * u, right - ix, SOFT);
+            v.fitText(c, "HP, weaknesses and items: Enemy info \"Reveal all\" in Options.", ix, y + 10.4f * u, 3f * u, right - ix, SOFT);
             return;
         }
         ribbon(c, y, w, 7.8f * u);

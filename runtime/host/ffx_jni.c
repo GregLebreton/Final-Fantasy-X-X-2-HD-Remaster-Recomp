@@ -96,6 +96,37 @@ JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeStory(JNIEnv *env
     return r;
 }
 
+/* ... FFX's mini-map (ffx_map.c): what moves, with the area's name; and its paths */
+int ffx_map_live(float *out, int cap, uint8_t *fog, char *name, size_t ncap);
+int ffx_map_mesh(float *out, int cap);
+JNIEXPORT jstring JNICALL Java_com_ffxthor_game_BattlePanel_nativeMap(JNIEnv *env, jclass cls, jfloatArray live, jbyteArray fog) {
+    (void)cls;
+    float f[400];
+    uint8_t g[512];
+    char name[64];
+    int n = ffx_map_live(f, 400, g, name, sizeof name);
+    if (n > (*env)->GetArrayLength(env, live)) n = (*env)->GetArrayLength(env, live);
+    (*env)->SetFloatArrayRegion(env, live, 0, n, f);
+    if (f[6] != 0) (*env)->SetByteArrayRegion(env, fog, 0, 512, (const jbyte *)g);
+    return (*env)->NewStringUTF(env, name);
+}
+int ffx_map_chests(float *out, int cap);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeMapChests(JNIEnv *env, jclass cls, jfloatArray out) {
+    (void)cls;
+    float f[320];
+    int len = (*env)->GetArrayLength(env, out), n = ffx_map_chests(f, len < 320 ? len : 320);
+    (*env)->SetFloatArrayRegion(env, out, 0, n * 10, f);
+    return n;
+}
+JNIEXPORT jfloatArray JNICALL Java_com_ffxthor_game_BattlePanel_nativeMapMesh(JNIEnv *env, jclass cls) {
+    (void)cls;
+    static float t[48000];   /* the UI thread's only */
+    int n = ffx_map_mesh(t, 48000);
+    jfloatArray a = (*env)->NewFloatArray(env, n);
+    if (a) (*env)->SetFloatArrayRegion(env, a, 0, n, t);
+    return a;
+}
+
 /* ... and an item's name, or null */
 JNIEXPORT jstring JNICALL Java_com_ffxthor_game_BattlePanel_nativeItemName(JNIEnv *env, jclass cls, jint id) {
     (void)cls;

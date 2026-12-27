@@ -14,6 +14,8 @@
 
 const win32hle_shim *ffx_mod_shim_table(void);   /* ffx_modules.c: its overrides of the A calls */
 
+void ffx_CreateFileA(void);
+
 typedef struct {
     const char *w, *a;
     uint8_t in;            /* bit i: arg i is an input LPCWSTR */
@@ -216,7 +218,7 @@ static win32hle_shim g_wide[NCALLS + 1];
 void ffx_wide_register(void) {
     int n = 0;
     for (int k = 0; k < NCALLS; k++) {
-        g_a_fn[k] = ffx_find_shim(k_calls[k].a);
+        g_a_fn[k] = strcmp(k_calls[k].a, "CreateFileA") ? ffx_find_shim(k_calls[k].a) : ffx_CreateFileA;   /* ffx_files.c */
         if (!g_a_fn[k]) { fprintf(stderr, "[wide] %s: win32hle has no %s\n", k_calls[k].w, k_calls[k].a); continue; }
         g_wide[n].name = k_calls[k].w, g_wide[n].fn = wide_entry, n++;
     }

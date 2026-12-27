@@ -16,6 +16,9 @@ val sdlJava = file(devTools).resolve("SDL2").listFiles()?.filter { it.name.start
 // games on the device from the user's own files (build/ondevice, from tools/pack_ondevice.py).
 val onDevice = (findProperty("ondevice") as String?) == "true"
 
+// -PfolderTest=true: a test version beside the public one, with a package of its own. It does not look for updates.
+val folderTest = onDevice && (findProperty("folderTest") as String?) == "true"
+
 // The key of the releases: a properties file with storeFile (relative to it), storePassword, keyAlias and
 // keyPassword, named by FFX_SIGNING. It stays outside the repository.
 val signingFile = System.getenv("FFX_SIGNING")?.let { file(it) }?.takeIf { it.isFile }
@@ -26,13 +29,25 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = if (onDevice) "com.ffxthor.game.ondevice" else "com.ffxthor.game"
-        resValue("string", "app_name", if (onDevice) "FFX/X-2 (builds on device)" else "FFX/X-2 (recomp)")
+        applicationId = if (folderTest) "com.ffxthor.game.foldertest" else if (onDevice) "com.ffxthor.game.ondevice" else "com.ffxthor.game"
+        resValue("string", "app_name", if (folderTest) "FFX/X-2 FOLDER TEST" else if (onDevice) "FFX/X-2 (builds on device)" else "FFX/X-2 (recomp)")
         buildConfigField("boolean", "ON_DEVICE", onDevice.toString())
+        buildConfigField("boolean", "PLAY_FOLDER", onDevice.toString())
+        buildConfigField("boolean", "FOLDER_TEST", folderTest.toString())
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 7
+        versionName = "0.1.2"
+        // Updater.java: the list of releases, and where their APKs must come from. To test an update, a
+        // build can be given another list (updateFeed, updateFiles) and an older version (appCode, appVersion).
+        val repo = "RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp"
+        val feed = findProperty("updateFeed") as String? ?: "https://api.github.com/repos/$repo/releases?per_page=10"
+        val files = findProperty("updateFiles") as String? ?: "https://github.com/$repo/releases/download/"
+        buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
+        buildConfigField("String", "UPDATE_FILES", "\"$files\"")
+        manifestPlaceholders["cleartext"] = feed.startsWith("http://127.0.0.1").toString()
+        (findProperty("appCode") as String?)?.let { versionCode = it.toInt() }
+        (findProperty("appVersion") as String?)?.let { versionName = it }
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

@@ -36,6 +36,8 @@ import java.util.Random;
  *  and Turbo speed to the game as its environment, and Resolution and Textures go into the game's
  *  own GameSetting.ini (which the PC launcher would write) just before it starts. */
 public class StartActivity extends Activity {
+    /** FFX: which of the bottom screen's pages outside battle show, in BattlePanel's order; the party always does. */
+    static final String[] PAGES_X = { "page_party", "page_arena", "page_celestial", "page_primers", "page_map" };
     static final String STAY_X = "stay_x", FOLLOW_X2 = "follow_x2", CALM = "calm_bottom";
     /* the games' own volumes, by their names in GameSetting.ini; a line is left alone until one is chosen here */
     static final String[] VOLUMES = { "MusicVolume", "VoiceVolume", "SFXVolume" };
@@ -45,6 +47,13 @@ public class StartActivity extends Activity {
             HIGH_RES = "high_res", HIGH_TEXTURES = "high_textures", HIGH_QUALITY = "high_quality",
             SHARED_AP = "shared_ap",             /* FFX: everyone in the party earns AP (a cheat) */
             TOUCH_CHANGE = "touch_change",       /* FFX-2: change dresspheres from the garment grid page */
+            FOLLOW_AIM = "follow_aim",           /* FFX: the bottom screen shows the enemy being targeted */
+            HIDE_MAP = "hide_map",               /* FFX: no mini-map on the top screen */
+            CHESTS = "map_chests",               /* FFX: treasure chests on the Map page */
+            FIRST_PAGE = "first_page",           /* FFX: the bottom screen's page outside battle at the start, by PAGES_X */
+            HIDE_HUD = "hide_hud",               /* FFX: no party and turn order on the top screen in battles */
+            ENCOUNTERS = "encounters",           /* FFX: 0 normal, 1 no random battles, 2 ten times as many */
+            BATTLE_LAYOUT = "battle_layout",     /* FFX's battle page: 0 Full, 1 Spotlight */
             REVEAL_ENEMIES = "reveal_enemies",   /* the battle panel: all enemy info, not only what Scan or Sensor shows */
             HIDE_FPS = "hide_fps",
             TURBO_NO_BATTLE = "turbo_no_battle";   /* Turbo stands aside in battles (it runs in them by default) */   /* the FPS readout over the game: hidden from the start */
@@ -135,6 +144,7 @@ public class StartActivity extends Activity {
     @Override
     protected void onPause() {
         paused = true;
+        Updater.listen(null);
         if (bottom != null) bottom.dismiss();
         bottom = null;
         super.onPause();
@@ -144,6 +154,7 @@ public class StartActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         SteamLink.later(this);   /* achievements earned while there was no network */
+        if (Updater.ON && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(Updater.AUTO, true)) Updater.look(this, false);
         root = new FrameLayout(this);
         setContentView(root);
     }
@@ -152,8 +163,13 @@ public class StartActivity extends Activity {
     protected void onResume() {
         super.onResume();
         paused = false;
+        Updater.listen(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (options && menu != null) menu.refresh(); else showUpdate();
+        });
         immersive();
         checked.clear();   /* files may have been copied meanwhile */
+        Games.openSaves(this);
         build();
     }
 
@@ -262,9 +278,14 @@ public class StartActivity extends Activity {
             if (BuildConfig.ON_DEVICE && BuildService.running) {
                 btn = frameButton(g.title, 21, false);
             } else if (BuildConfig.ON_DEVICE && f != null && !(f.ok && g.built(this))) {
+                final boolean gone = away(g);
                 btn = f.ok ? frameButton(g.title + (OnDevice.outdated(this, g) ? "\nfinish the update" : OnDevice.begun(this, g) ? "\ngo on building it" : "\nbuild it (once)"), 19, true)
-                        : frameButton(g.title + "\nchoose your game folder", 19, true);
-                btn.setOnClickListener(v -> { if (f.ok) askBuild(g); else pickFolder(); });
+                        : frameButton(g.title + (gone ? "\nfolder not connected" : "\nchoose your game folder"), 19, true);
+                btn.setOnClickListener(v -> {
+                    if (f.ok) askBuild(g);
+                    else if (gone && !away(g)) { checked.clear(); build(); }   /* back again: look at it */
+                    else pickFolder();
+                });
                 if (first == null) first = btn;
             } else if (!BuildConfig.ON_DEVICE && !g.built(this)) {
                 btn = frameButton(g.title + "\ncoming later", 19, false);
@@ -312,6 +333,13 @@ public class StartActivity extends Activity {
             won.setTextSize(17);
             won.setOnClickListener(v -> { fromOptions = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build(); });
             panel.addView(won);
+            if (Updater.ON) {   /* there once an update is found */
+                updateButton = optionButton();
+                updateButton.setTextSize(17);
+                updateButton.setTextColor(GOLD);
+                updateButton.setOnClickListener(v -> updatePressed());
+                panel.addView(updateButton);
+            }
             if (first == null) first = opt;
         }
         if (BuildConfig.ON_DEVICE && !awards) {
@@ -350,9 +378,9 @@ public class StartActivity extends Activity {
 
         OptionsMenu.Page p = new OptionsMenu.Page("Gameplay");
         m.pages.add(p);
-        p.add(OptionsMenu.flag(prefs, "Enemy info", both, REVEAL_ENEMIES, true, "Reveal all", "Scan / Sensor")).starts()
+        p.add(OptionsMenu.flag(prefs, "Enemy info", both, REVEAL_ENEMIES, true, true, "Reveal all", "Spoiler-free")).starts()
                 .says("How much the bottom screen tells you about enemies.", "The enemy part of the battle page. The game itself stays the same.",
-                        "Scan / Sensor for a first playthrough. It shows only what you have earned.", "Reveal all gives away HP, weaknesses, steals and drops.");
+                        "Reveal all, for HP, weaknesses, steals and drops.", "Spoiler-free: FFX shows what Scan or Sensor has told you. FFX-2 leaves these out, also after a Scan.");
         p.add(OptionsMenu.flag(prefs, "Skip tutorials", x, SKIP_TUTORIALS, true, "On", "Off")).starts()
                 .says("Skips the tutorials.", "Tutorials in FFX only.", "Off the first time you play, On after that.", "");
         p.add(new OptionsMenu.Row("Turbo speed", x)).picks(1, () -> prefs.getInt(TURBO_SPEED, 4) == 2 ? 0 : 1,
@@ -364,6 +392,10 @@ public class StartActivity extends Activity {
         p.add(OptionsMenu.flag(prefs, "Shared AP", x, SHARED_AP, true, "On", "Off")).starts()
                 .says("Everyone in the party earns AP from a battle, even without taking a turn.", "Battles in FFX. Anyone knocked out at the end still earns none.",
                         "Off, to play FFX the way it was made.", "");
+        p.add(new OptionsMenu.Row("Random battles", x).picks(0, () -> Math.max(0, Math.min(2, prefs.getInt(ENCOUNTERS, 0))),
+                        i -> prefs.edit().putInt(ENCOUNTERS, i).apply(), "Normal", "None", "10x")).starts()
+                .says("How often battles start while you walk. 10x is the game's own setting for more of them.", "FFX, wherever random battles happen. Story battles always start.",
+                        "Normal, to play FFX the way it was made.", "With None you miss the AP and gil. 10x ignores No Encounters gear.");
 
         p = new OptionsMenu.Page("Graphics");
         m.pages.add(p);
@@ -420,6 +452,37 @@ public class StartActivity extends Activity {
             anim.set = i -> { keep.accept(i); if (bottom != null) bottom.backdrop.calm = calm(this); };
             p.add(anim).says("Reduced stops what moves only for show: floating lights, pulses and glows.",
                     "The bottom screen here and in both games. HP bars, turn gauges and damage numbers still move.", "Full.", "");
+            p.add(new OptionsMenu.Row("Battle layout", x)).picks(0, () -> prefs.getInt(BATTLE_LAYOUT, 0) == 1 ? 1 : 0,
+                            i -> prefs.edit().putInt(BATTLE_LAYOUT, i).apply(), "Full", "Spotlight").starts()
+                    .says("Full shows the party, the turn order and the enemies. Spotlight gives the whole bottom screen to the enemies, their weakness first.",
+                            "Battles in FFX. The top screen stays the same.", "", "Tap an enemy to see its details, in either layout.");
+            p.add(OptionsMenu.flag(prefs, "Follow your aim", x, FOLLOW_AIM, true, true, "On", "Off")).starts()
+                    .says("When you choose a target, the bottom screen shows that enemy by itself.", "Battles in FFX, in either layout.", "On.",
+                            "You can still tap an enemy. Your tap stays until you aim at another one.");
+            p.add(OptionsMenu.flag(prefs, "Battle info on top", x, HIDE_HUD, false, "Shown", "Hidden")).starts()
+                    .says("Hidden takes the party's HP and MP and the turn order off the top screen. The bottom screen shows them.",
+                            "Battles in FFX, with the Full layout. Spotlight doesn't show the party, so there they stay on top.", "",
+                            "Commands and damage numbers stay on the top screen.");
+            p.add(OptionsMenu.flag(prefs, "Map on top", x, HIDE_MAP, false, "Shown", "Hidden")).starts()
+                    .says("Hidden takes the game's small map off the top screen. The Map page on the bottom screen has it, larger.",
+                            "Walking around in FFX. If the Map page is off, the map stays on top.", "", "");
+            p.add(OptionsMenu.flag(prefs, "Chests on the map", x, CHESTS, true, true, "Shown", "Hidden")).starts()
+                    .says("Marks the treasure chests of the area on the Map page, and people who have something for you: gold until you have it, then grey.",
+                            "The Map page in FFX.", "", "Touch one to see if you have it. Touch it again to see what it is.");
+            final int[] order = { 0, 4, 1, 2, 3 };
+            p.add(new OptionsMenu.Row("First page", x)).picks(0, () -> {
+                for (int i = 0; i < 5; i++) if (order[i] == prefs.getInt(FIRST_PAGE, 0)) return i;
+                return 0;
+            }, i -> prefs.edit().putInt(FIRST_PAGE, order[i]).apply(), "Party", "Map", "Arena", "Celestial", "Primers").starts()
+                    .says("The page the bottom screen opens with.", "Outside battles in FFX.", "", "If that page is off, it opens with Party.");
+            String[] pageName = { null, "Arena page", "Celestial page", "Primers page", "Map page" }, pageSays = { null,
+                    "The Monster Arena: which monsters you have caught, by area.", "The celestial weapons, their crests and sigils, and where they are.",
+                    "The Al Bhed Primers: which you have, and where the others are.", "The map of where you are, larger than the game's own." };
+            for (int i = 1; i < 5; i++) {
+                int k = order[i];
+                p.add(OptionsMenu.flag(prefs, pageName[k], x, PAGES_X[k], true, true, "Shown", "Hidden")).starts()
+                        .says(pageSays[k], "The bottom screen outside battles in FFX. Hidden takes its button away.", "", "The Party page is always there.");
+            }
             p.add(OptionsMenu.flag(prefs, "Follow the game's menu", x, STAY_X, false, "On", "Off")).starts()
                     .says("The bottom screen changes with the game's menu: Items, Sphere Grid, Equip, Customize, Overdrive and Aeons each have a page.",
                             "FFX's menus only. Battles always have their own page.", "On.", "Off keeps the page you chose.");
@@ -476,6 +539,17 @@ public class StartActivity extends Activity {
         p = new OptionsMenu.Page("System");
         m.pages.add(p);
         p.add(new OptionsMenu.Row("App version", both)).says("The version of this app. Please include it when you report a problem.", "", "", "").value = () -> BuildConfig.VERSION_NAME;
+        if (Updater.ON) {
+            OptionsMenu.Row up = p.add(new OptionsMenu.Row("Updates", both)).does("Check now", this::updateState, () -> {
+                if (Updater.state == Updater.State.FOUND) { options = false; left = true; build(); updatePressed(); }
+                else Updater.look(this, true);
+            }).says("Looks for a newer version of this app on its GitHub page. You choose whether to download it.",
+                    "This app only. Your saves, settings and game files are kept.", "", "");
+            up.say = () -> Updater.problem;
+            p.add(OptionsMenu.flag(prefs, "Look for updates", both, Updater.AUTO, true, true, "On", "Off"))
+                    .says("Looks for a newer version each time the app opens, and shows a button on the start screen when there is one.",
+                            "Nothing is downloaded until you say so. Nothing about you, your saves or your games is sent.", "On.", "");
+        }
         p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
                 .says("The free software inside this app and its licences.", "", "", "");
         for (Games.Game g : Games.ALL) {
@@ -483,6 +557,12 @@ public class StartActivity extends Activity {
             OptionsMenu.Row f = p.add(new OptionsMenu.Row("Check " + s + " files", g == Games.FFX ? x : x2)).does("Check now", () -> fileState(g), () -> checkAgain(g))
                     .says("Reads your copy of " + g.title + " again and compares it with the original from Steam or GOG.",
                             "Nothing is changed. It only looks for missing, incomplete or changed files.", "", "");
+            if (BuildConfig.PLAY_FOLDER)
+                p.add(new OptionsMenu.Row(s + " plays from", g == Games.FFX ? x : x2)).does("Choose a folder",
+                        () -> BigFile.picked(new File(Games.folder(this), g.data)) ? "Your folder" : "The app's copy",
+                        () -> { if (!BuildService.running) pickFolder(); })
+                    .says("Where the game's big file is: in the folder you chose, or copied into the app.",
+                            "Choose a folder again to change it, or if you moved it.", "", "SD cards and USB drives have had little testing.");
             f.say = () -> {
                 GameFiles.Result r = checked.get(g);
                 if (r == null) return "";
@@ -753,6 +833,8 @@ public class StartActivity extends Activity {
             side.addView(n);
         }
         if (BuildConfig.ON_DEVICE && BuildService.running) side.addView(progress());
+        else if (Updater.ON) side.addView(updateBox());
+        showUpdate();
         card = null;
         cardX2 = null;
         showBottom();
@@ -778,12 +860,20 @@ public class StartActivity extends Activity {
 
     private static final int PICK = 1;
 
+    /** The game is played from a folder that can't be reached now, and the rest of it is here. */
+    private boolean away(Games.Game g) {
+        File vbf = new File(Games.folder(this), g.data);
+        return BigFile.picked(vbf) && !BigFile.there(vbf) && new File(Games.folder(this), g.exe).isFile();
+    }
+
     /** The folder of the user's own copy, chosen in Android's own picker. */
     private void pickFolder() {
         new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Your own copy of the game")
                 .setMessage("Copy FINAL FANTASY FFX&FFX-2 HD Remaster from your Steam or GOG install to this device or an SD card first"
-                        + " (FFX.exe, the DLLs, data and magicFiles; about 21 GB for FFX). Then choose that folder. It is only read: the app makes its own copy.")
+                        + " (FFX.exe, the DLLs, data and magicFiles; about 21 GB for FFX). Then choose that folder. "
+                        + (BuildConfig.PLAY_FOLDER ? "It is only read. A card or drive has to be exFAT. Next you choose whether to play from there or to copy the files into the app."
+                        : "It is only read: the app makes its own copy."))
                 .setPositiveButton("Choose the folder", (d, w) -> {
                     try {
                         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK);
@@ -799,8 +889,17 @@ public class StartActivity extends Activity {
         super.onActivityResult(what, result, data);
         if (what != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        BuildService.start(this, BuildService.FOLDER, data.getData().toString());
-        build();
+        String folder = data.getData().toString();
+        if (options) { options = false; left = true; }   /* how it goes, and what is wrong, shows on the start screen */
+        if (!BuildConfig.PLAY_FOLDER) { BuildService.start(this, BuildService.FOLDER, folder); build(); return; }
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Play from this folder?")
+                .setMessage("Play from this folder: the big file stays where it is and only about 1 GB is copied. Keep the folder where it is, and never take"
+                        + " out the card or drive while you play: Android then closes the game, and what you did since your last save is lost."
+                        + " SD cards and USB drives have had little testing.\n\nCopy into the app: everything is copied, about 21 GB for FFX and 18 GB for FFX-2.")
+                .setPositiveButton("Play from here", (d, w) -> { BuildService.start(this, BuildService.PLAY, folder); build(); })
+                .setNeutralButton("Copy into the app", (d, w) -> { BuildService.start(this, BuildService.FOLDER, folder); build(); })
+                .setNegativeButton("Not now", null).show();
     }
 
     private void askBuild(Games.Game g) {
@@ -839,6 +938,79 @@ public class StartActivity extends Activity {
             }
         });
         return box;
+    }
+
+    // ---------------------------------------------------------------- the public APK: its own updates
+
+    private Button updateButton;
+    private LinearLayout updateBox;
+    private TextView updateWhat, updateMore;
+    private android.widget.ProgressBar updateBar;
+
+    /** How the download goes, or why it did not work; empty until there is something to say. */
+    private View updateBox() {
+        updateBox = new LinearLayout(this);
+        updateBox.setOrientation(LinearLayout.VERTICAL);
+        updateBox.setPadding(dp(60), dp(40), 0, 0);
+        updateWhat = text("", 20, Color.WHITE);
+        updateWhat.setGravity(Gravity.END);
+        updateMore = text("", 15, Color.rgb(240, 210, 160));
+        updateMore.setGravity(Gravity.END);
+        updateBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        updateBar.setMax(1000);
+        updateBar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        updateBox.addView(updateWhat);
+        updateBox.addView(updateBar, new LinearLayout.LayoutParams(-1, dp(24)));
+        updateBox.addView(updateMore);
+        return updateBox;
+    }
+
+    /** The button and the box as the update stands; nothing else on the screen changes. */
+    private void showUpdate() {
+        if (!BuildConfig.ON_DEVICE || updateButton == null || updateBox == null || options || awards) return;
+        Updater.State s = Updater.state;
+        boolean loading = s == Updater.State.LOADING, installing = s == Updater.State.INSTALLING;
+        boolean there = !BuildService.running && (s == Updater.State.FOUND || loading || installing);
+        if (!there && updateButton.isFocused() && optButton != null) optButton.requestFocus();
+        updateButton.setVisibility(there ? View.VISIBLE : View.GONE);
+        updateButton.setText(loading ? "Stop the download" : installing ? "Installing\u2026" : "Update to " + Updater.version);
+        updateButton.setAlpha(installing ? 0.45f : 1f);
+        String said = there && s == Updater.State.FOUND ? Updater.problem : "";
+        updateBox.setVisibility(loading || installing || !said.isEmpty() ? View.VISIBLE : View.GONE);
+        updateBar.setVisibility(loading || installing ? View.VISIBLE : View.GONE);
+        updateWhat.setText(loading ? "Downloading version " + Updater.version : installing ? "Android asks you before it installs" : said);
+        long all = Math.max(1, Updater.size);
+        updateBar.setProgress(installing ? 1000 : (int) (Updater.got * 1000 / all));
+        updateMore.setText(loading ? Updater.got / 1000000 + " of " + (all + 500000) / 1000000 + " MB" : "");
+        if (loading) { updateBox.removeCallbacks(updateTick); updateBox.postDelayed(updateTick, 300); }
+    }
+    private final Runnable updateTick = () -> { if (updateBox != null && updateBox.isAttachedToWindow()) showUpdate(); };
+
+    private void updatePressed() {
+        if (Updater.state == Updater.State.LOADING) { Updater.cancel(); return; }
+        if (Updater.state != Updater.State.FOUND) return;
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Version " + Updater.version + " is out")
+                .setMessage("You have " + BuildConfig.VERSION_NAME + ". The download is " + (Updater.size + 500000) / 1000000 + " MB.\n\n"
+                        + "Android asks you before it installs. The first time, it also asks you to allow this app to install updates.\n\n"
+                        + "Your saves, settings and game files are kept. Save and close your game first.")
+                .setPositiveButton("Download", (d, w) -> Updater.load(this))
+                .setNeutralButton("What's new", (d, w) -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updater.page))); }
+                    catch (android.content.ActivityNotFoundException e) { /* no browser */ }
+                })
+                .setNegativeButton("Not now", null).show();
+    }
+
+    /** The Options line about updates, in a few words. */
+    private String updateState() {
+        switch (Updater.state) {
+            case LOOKING: return "Looking\u2026";
+            case NEWEST: return "Up to date";
+            case FOUND: return Updater.version + " is out";
+            case LOADING: case INSTALLING: return "Updating\u2026";
+            default: return Updater.problem.isEmpty() ? "Check now" : "Not reached";
+        }
     }
 
     private static final int[] IDLE = { Color.rgb(58, 58, 64), Color.rgb(20, 20, 24), Color.rgb(12, 12, 16) };
@@ -940,6 +1112,7 @@ public class StartActivity extends Activity {
 
     /** Start a game; for FFX, slot >= 0 loads that save (0 is ffx_000) straight from the title. */
     private void play(Games.Game g, int slot) {
+        if (!BigFile.there(new File(Games.folder(this), g.data))) { checked.clear(); build(); return; }   /* the drive went meanwhile */
         applyGraphics();
         startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_EXE, g.exe)
                 .putExtra(GameActivity.EXTRA_CONTINUE, slot));

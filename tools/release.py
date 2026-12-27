@@ -290,7 +290,7 @@ def explain(folder, problems, store, note, rels):
     return '\n'.join(lines)
 
 
-def check(folder, game='both', full=False, store=None, note=''):
+def check(folder, game='both', full=False, store=None, note='', archives=True):
     """The Copy in `folder`, or ReleaseError saying everything that is wrong with it."""
     revs, rels = load()
     if not rels:
@@ -319,7 +319,7 @@ def check(folder, game='both', full=False, store=None, note=''):
     if rev is None and len(revs) == 1 and all(k != 'unsupported' for k, _, _ in problems):
         rev = next(iter(revs.values()))
     if rev:
-        problems += [p for n, w in wanted(rev, games) if (p := _shared(folder, n, w, full))]
+        problems += [p for n, w in wanted(rev, games) if (archives or 'header' not in w) and (p := _shared(folder, n, w, full))]
     if problems:
         raise ReleaseError(explain(folder, problems, rel['store'] if rel else store, note, rels))
     return Copy(folder, rel, rev)

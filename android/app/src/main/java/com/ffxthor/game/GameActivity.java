@@ -56,8 +56,19 @@ public class GameActivity extends SDLActivity {
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.TURBO_NO_BATTLE, false) ? "0" : "1", true);
             android.system.Os.setenv("FFX_SHARED_AP",
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.SHARED_AP, false) ? "1" : "0", true);
+            android.content.SharedPreferences prefs = getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE);
+            /* only when the bottom screen shows the party and the turn order in its place */
+            android.system.Os.setenv("FFX_HIDE_HUD", prefs.getBoolean(StartActivity.HIDE_HUD, false) && prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 0
+                    && BattlePanel.findDisplay(this, getDisplay()) != null ? "1" : "0", true);
+            /* only when the bottom screen has the map in its place */
+            android.system.Os.setenv("FFX_HIDE_MAP", prefs.getBoolean(StartActivity.HIDE_MAP, false) && prefs.getBoolean(StartActivity.PAGES_X[4], true)
+                    && BattlePanel.findDisplay(this, getDisplay()) != null ? "1" : "0", true);
+            android.system.Os.setenv("FFX_ENCOUNTERS", new String[] { "1", "0", "2" }[Math.max(0, Math.min(2, prefs.getInt(StartActivity.ENCOUNTERS, 0)))], true);
             android.system.Os.setenv("FFX_TOUCH_CHANGE",
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.TOUCH_CHANGE, false) ? "1" : "0", true);
+            boolean folder = BigFile.picked(new java.io.File(Games.folder(this), game().data));   /* ffx_files.c */
+            android.system.Os.setenv("FFX_FOLDER", folder ? "1" : "0", true);
+            android.system.Os.setenv("FFX_FOLDER_LOG", folder ? "1" : "0", true);
             android.system.Os.setenv("FFX_CONTINUE", Integer.toString(getIntent().getIntExtra(EXTRA_CONTINUE, -1)), true);
         } catch (android.system.ErrnoException e) { /* the options keep their defaults */ }
         super.onCreate(b);
@@ -89,6 +100,13 @@ public class GameActivity extends SDLActivity {
             android.util.Log.w("ffx", "battle panel could not open on display " + bottom.getDisplayId(), e);
             panel = null;
         }
+    }
+
+    /** Left for a file manager, perhaps: what was saved can be copied and replaced there. */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Games.openSaves(this);
     }
 
     @Override
@@ -160,6 +178,26 @@ public class GameActivity extends SDLActivity {
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /** The running game's archive in the picked folder, opened for the game (ffx_files.c), or -1. */
+    public int openArchive(String name) {
+        return BigFile.place instanceof Picked ? ((Picked) BigFile.place).descriptor(name) : -1;
+    }
+
+    private AlertDialog lost;
+
+    /** The archive can't be read any more: the game waits, and goes on by itself once it can. */
+    public void archiveLost(boolean gone) {
+        runOnUiThread(() -> {
+            if (lost != null) { lost.dismiss(); lost = null; }
+            if (!gone || isFinishing()) return;
+            lost = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("The game's files can't be read")
+                    .setMessage("Is the SD card or drive still connected? The game waits, and goes on when the files are back.")
+                    .setPositiveButton("Quit the game", (d, w) -> { finishAndRemoveTask(); Process.killProcess(Process.myPid()); })
+                    .setCancelable(false).show();
+        });
     }
 
     private void askQuit() {

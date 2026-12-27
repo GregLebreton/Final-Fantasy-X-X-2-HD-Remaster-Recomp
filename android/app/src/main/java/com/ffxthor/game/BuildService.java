@@ -15,7 +15,7 @@ import android.os.PowerManager;
 /** Copies the game files or builds a game (OnDevice) with a notification, so that it goes on with
  *  the screen off or another app in front. The start screen reads how far it is from the fields. */
 public class BuildService extends Service {
-    static final String FOLDER = "folder", GAME = "game";
+    static final String FOLDER = "folder", GAME = "game", PLAY = "play";   /* PLAY: a folder to play from */
     private static final int ID = 1;
 
     static volatile boolean running;
@@ -43,9 +43,11 @@ public class BuildService extends Service {
     public int onStartCommand(Intent in, int flags, int id) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("build", "Building the game", NotificationManager.IMPORTANCE_LOW));
-        Uri folder = in == null || in.getStringExtra(FOLDER) == null ? null : Uri.parse(in.getStringExtra(FOLDER));
+        boolean play = in != null && in.getStringExtra(PLAY) != null;
+        String from = in == null ? null : in.getStringExtra(play ? PLAY : FOLDER);
+        Uri folder = from == null ? null : Uri.parse(from);
         Games.Game g = in == null || in.getStringExtra(GAME) == null ? null : Games.byExe(in.getStringExtra(GAME));
-        title = g != null ? "Building " + g.title : "Copying your game files";
+        title = g != null ? "Building " + g.title : play ? "Copying the small files" : "Copying your game files";
         startForeground(ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         if (folder == null && g == null) { running = false; stopSelf(); return START_NOT_STICKY; }
         new Thread(() -> {
@@ -59,7 +61,7 @@ public class BuildService extends Service {
                 if (now - shown[0] > 2000) { shown[0] = now; nm.notify(ID, note()); }
             };
             try {
-                if (g != null) OnDevice.build(this, g, p); else OnDevice.copy(this, folder, p);
+                if (g != null) OnDevice.build(this, g, p); else OnDevice.copy(this, folder, play, p);
             } catch (OnDevice.Problem e) {
                 problem = e.getMessage();
             } catch (Exception e) {

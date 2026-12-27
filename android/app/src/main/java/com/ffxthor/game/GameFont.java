@@ -12,7 +12,6 @@ import android.graphics.RectF;
 import android.util.Log;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -140,7 +139,7 @@ final class GameFont {
     // ------------------------------------------------------------------ loading
 
     private static GameFont load(File vbf) throws Exception {
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             Archive a = new Archive(f);
             byte[] ftc = a.read(WIDTHS);
             if (ftc.length < 0x40 || ftc[0] != 'F' || ftc[1] != 'T' || ftc[2] != 'C' || ftc[3] != 'X') throw new IllegalStateException("base.ftc");
@@ -205,11 +204,11 @@ final class GameFont {
      *  entry a file (first block, -, size, data offset, name offset), the names, then a u16 a
      *  64 KiB block (its stored size; 0 = 65536; stored smaller = zlib). */
     static final class Archive {
-        private final RandomAccessFile f;
+        private final BigFile f;
         private final ByteBuffer head;
         private final int n, entries, names, blocks, headLen;
 
-        Archive(RandomAccessFile f) throws Exception {
+        Archive(BigFile f) throws Exception {
             this.f = f;
             byte[] h16 = new byte[16];
             f.readFully(h16);

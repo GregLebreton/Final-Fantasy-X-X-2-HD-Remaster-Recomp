@@ -14,7 +14,6 @@ import android.util.Log;
 import android.view.View;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -169,7 +168,7 @@ final class StartArt {
         File vbf = new File(Games.folder(c), "data/FFX_Data.vbf");
         Grid best = null;
         int bestScore = -1;
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             GameFont.Archive arc = new GameFont.Archive(f);
             for (int k = 0; k < LAYOUTS.length; k++) {
                 byte[] d;
@@ -720,7 +719,7 @@ final class StartArt {
         private static X2Art load(File vbf) throws Exception {
             final String menu = "ffx-2_data/gamedata/ps3data/menu/", dress = menu + "menu_dressup/d3d11/";
             X2Art a = new X2Art();
-            try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+            try (BigFile f = new BigFile(vbf)) {
                 GameFont.Archive arc = new GameFont.Archive(f);
                 for (int i = 0; i < 3; i++) a.plates[i] = dxt1(arc.read(dress + "r0" + i + ".dds.phyre"), 512, 1024);
                 /* the ring is stored squeezed: a circle of its own shape, cut out of the stone around it */

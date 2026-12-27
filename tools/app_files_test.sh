@@ -13,5 +13,5 @@ GOG=$("$PY" "$HERE/tools/release.py" path gog 2>/dev/null | tr -d '\r')
 "$PY" "$HERE/tools/release.py" tables > /dev/null
 rm -rf "$T"; mkdir -p "$T/classes"
 trap 'rm -rf "$T"' EXIT
-"$JDK/bin/javac" -d "$T/classes" "$HERE/android/app/src/main/java/$P/GameFiles.java" "$HERE/android/app/src/test/java/$P/GameFilesTest.java"
+"$JDK/bin/javac" -d "$T/classes" "$HERE/android/app/src/main/java/$P/GameFiles.java" "$HERE/android/app/src/main/java/$P/BigFile.java" "$HERE/android/app/src/test/java/$P/GameFilesTest.java"
 "$JDK/bin/java" -cp "$T/classes" com.ffxthor.game.GameFilesTest "$HERE/build/tables/assets/releases.txt" "$T/copies" "$STEAM" "$GOG"

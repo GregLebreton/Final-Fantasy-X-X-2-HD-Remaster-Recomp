@@ -37,6 +37,7 @@ void ffx_d3d11_register(void);      /* d3d11/d3d11_device.c */
 void ffx_dinput8_register(void);    /* ffx_dinput8.c */
 void ffx_crypt_register(void);      /* ffx_crypt.c */
 void ffx_xinput_register(void);     /* ffx_xinput.c */
+void ffx_files_register(void);      /* ffx_files.c */
 void ffx_movie_patch(uint32_t base, uint32_t span);   /* ffx_movie.c */
 void ffx_sample_start(void);                         /* ffx_perf.c */
 void ffx_crypt_selftest(void);
@@ -80,6 +81,7 @@ static void *game_thread(void *arg) {
     ffx_dinput8_register();
     ffx_crypt_register();
     ffx_xinput_register();
+    ffx_files_register();
     if (getenv("FFX_CRYPT_SELFTEST")) ffx_crypt_selftest();
     recomp_host_init();
     /* The window, made for Vulkan: the D3D11 layer draws into it (d3d11/vk.c). The game's own

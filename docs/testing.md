@@ -8,8 +8,8 @@ your device.
 
 - An AYN Thor. Other arm64 devices with Android 11 or newer and Vulkan 1.1 may work, but have not been tried.
 - Your own copy of *FINAL FANTASY X/X-2 HD Remaster* from Steam or GOG, up to date and unmodified.
-- Free space for FFX: about 45 GB while installing (your copied files, 21 GB, and the
-  app's own copy of them), or 23 GB if you copy the files to an SD card. After installing it takes 23 GB.
+- Free space for FFX with **Play from here**: your files (21 GB, on the device, an exFAT SD card or a USB drive), about 1 GB more, and
+  5 GB free on the device while it builds. With **Copy into the app**: about 45 GB while installing, 23 GB after.
 - The charger. The build takes about 4 to 8 minutes a game on the Thor (longer if the app falls back to its
   older way of building) and makes the device warm: leave room for air
   and do not put it in a case or a bag.
@@ -27,12 +27,21 @@ your device.
 3. Install the APK and open **FFX/X-2 (builds on device)**.
 4. Press **FINAL FANTASY X**, then **Choose the folder**, and pick the folder from step 2. Android does
    not allow the Download folder itself, only a folder inside it.
-5. When the files are copied, press **FINAL FANTASY X** again and **Build**. You can turn the screen
+   Then pick one:
+   - **Play from here**: the big file is read where it is and only the small ones are copied. Keep the folder, and never take the card
+     or drive out while you play: Android then closes the game, and what you did since your last save is lost. SD cards and USB drives
+     have had little testing.
+   - **Copy into the app**: everything is copied.
+5. When that is done, press **FINAL FANTASY X** again and **Build**. You can turn the screen
    off. If the build is stopped, it goes on where it was the next time.
-6. Press **FINAL FANTASY X** to play. The folder from step 2 can now be deleted.
+6. Press **FINAL FANTASY X** to play. If you chose **Copy into the app**, the folder from step 2 can now be deleted.
 
 An update installs over the old version and keeps your saves; the app then puts the game together
-again, mostly in under a minute. **Uninstalling deletes your saves.**
+again, mostly in under a minute. **Uninstalling deletes your saves.** From v0.1.2 on, the app looks for a new version when it opens
+(Options, System). It downloads only after your yes.
+
+Your saves are in `Android/data/com.ffxthor.game.ondevice/files/User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster`, in a folder
+for each game. PC saves can be copied there; keep a copy of what you replace.
 
 ## Controls
 

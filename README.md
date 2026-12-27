@@ -18,7 +18,7 @@ makes the game on your device, from your own files.
 
 This page is the home of the project: test versions now, the full release later.
 
-**v0.1.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
+**v0.1.2 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
 
 ## Install
 
@@ -28,13 +28,20 @@ This page is the home of the project: test versions now, the full release later.
 
    For FFX-2: `FFX-2.exe`, `data/FFX2_Data.vbf`, `magicFiles/FFX-2` and the same five DLLs. You can bring one game or both.
 2. Install the APK from [Releases](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases).
-3. Open **FFX/X-2 (builds on device)**, press the game and choose that folder.
+3. Open **FFX/X-2 (builds on device)**, press the game and choose that folder. Then pick one:
+   - **Play from here**: the big file stays where it is and only about 1 GB is copied. Keep the folder. A card or drive has to be
+     exFAT, and must not be taken out while you play.
+   - **Copy into the app**: everything is copied, and you can delete the folder afterwards.
 4. Press the game again, then **Build**. This is done once and takes about 4 to 8 minutes a game on a Thor. Keep the device plugged in, with room for air.
 
 The full steps, controls and space needed are in [docs/testing.md](docs/testing.md).
 
-**Enemy HP not showing on the bottom screen?** In v0.1.0 it is hidden at first. On the start screen, open
-**Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the game again.
+**Coming from v0.1.0?** Install the new APK over it, plug the device in, and press each game: it is built again
+this once, about 4 to 8 minutes. Your saves stay, and you don't have to copy your files again. From v0.1.2 on, the app can
+look for new versions itself (Options > System).
+
+**Enemy HP not showing on the bottom screen?** Open **Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the
+game again. New installs of v0.1.2 have it on.
 
 Updates install over the old version and keep your saves. **Uninstalling deletes them.**
 
@@ -44,7 +51,10 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **Turbo** (Select + X), and holding R2 to fast-forward scenes in FFX
 - **Shared AP** for FFX, off by default: everyone in the party earns AP, even without taking a turn
 - **FFX's bottom screen**: turn order, HP and MP, weaknesses and damage numbers in battle; the Sphere Grid, items, gear,
-  customizing, Aeons, the Monster Arena and Celestial Weapons outside it
+  customizing, Aeons, the Monster Arena and Celestial Weapons outside it. It follows the enemy you aim at, and has a second battle
+  layout, **Spotlight**
+- **FFX's map on the bottom screen**, large, with the area's treasure chests, and a page for the Al Bhed Primers. The top screen's
+  map and battle info can be hidden, and you choose which pages show
 - **FFX-2's bottom screen**: live ATB gauges, a dressphere companion with a learning queue, every Garment Grid in its
   real shape, and a story tracker (steps for Chapter 1 so far,
   scene counts for the rest)
@@ -64,6 +74,8 @@ Reports on these help the most:
 - **FFX-2**: special dresspheres, Creature Creator, Chapters 2 to 5, and the good ending
 - **Any device other than the AYN Thor.** It needs a 64-bit ARM processor, Android 11 or newer and Vulkan 1.1.
 - **GOG files with this app.** Building on the device has been tested with Steam files.
+- **SD cards and USB drives** with **Play from here**: one player has started the game that way so far
+- **FFX's map and chests** in most areas: only a few have been checked
 - **Long sessions**
 
 Known problems:
@@ -76,7 +88,6 @@ Known problems:
 ## What's next
 
 FFX-2's story tracker will be finished: steps for Chapters 2 to 5 and what each Episode Complete needs.
-In FFX battles, the bottom screen will follow the enemy you aim at.
 Mod support is planned too, for mods that replace game files, such as character models and textures.
 
 Ideas for later include an optional 60 fps mode, downloading your own copy from Steam inside the app, and New Game+ for FFX.

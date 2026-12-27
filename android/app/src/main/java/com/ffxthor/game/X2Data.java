@@ -5,7 +5,6 @@ import android.graphics.Bitmap;
 import android.util.Log;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -261,7 +260,7 @@ final class X2Data {
             if (b != null || !asked.add(key)) return b;
         }
         Thread t = new Thread(() -> {
-            try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+            try (BigFile f = new BigFile(vbf)) {
                 byte[] d = new GameFont.Archive(f).read(String.format(java.util.Locale.US, FACE, WHO[key / 256], key % 256));
                 if (d.length < 65536) return;
                 Bitmap b = trim(GameFont.dxt5(d, d.length - 65536, 256, 256));
@@ -290,7 +289,7 @@ final class X2Data {
             panelAsked = g;
         }
         Thread t = new Thread(() -> {
-            try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+            try (BigFile f = new BigFile(vbf)) {
                 byte[] d = new GameFont.Archive(f).read(String.format(java.util.Locale.US, MENU + "menu_dressup/d3d11/r%02d.dds.phyre", g == 0 ? 0 : g + 4));
                 Bitmap full = StartArt.X2Art.dxt1(d, 512, 1024), b = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
                 android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -311,7 +310,7 @@ final class X2Data {
         if (rune != null || runeAsked) return rune;
         runeAsked = true;
         Thread t = new Thread(() -> {
-            try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+            try (BigFile f = new BigFile(vbf)) {
                 byte[] d = new GameFont.Archive(f).read(MENU + "menu_plate/tex/d3d11/12032_19_0_0_256_256.dds.phyre");
                 rune = Bitmap.createBitmap(GameFont.dxt5(d, d.length - 1024 * 1024, 1024, 1024), 6, 870, 146, 146);
             } catch (Throwable e) { Log.w("ffx", "rune ring not loaded", e); }
@@ -329,7 +328,7 @@ final class X2Data {
             if (b != null || !asked.add(key)) return b;
         }
         Thread t = new Thread(() -> {
-            try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+            try (BigFile f = new BigFile(vbf)) {
                 byte[] d = new GameFont.Archive(f).read("ffx-2_data/gamedata/ps3data/savedataicons/" + room + "_0.png");
                 Bitmap b = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length);
                 if (b != null) synchronized (faces) { faces.put(key, b); }
@@ -392,7 +391,7 @@ final class X2Data {
     private static X2Data load(File vbf) throws Exception {
         X2Data d = new X2Data();
         d.vbf = vbf;
-        try (RandomAccessFile f = new RandomAccessFile(vbf, "r")) {
+        try (BigFile f = new BigFile(vbf)) {
             GameFont.Archive a = new GameFont.Archive(f);
             d.job = new Table(a.read(TEXT + "job.bin"));
             d.plate = new Table(a.read(TEXT + "plate.bin"));
