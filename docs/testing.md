@@ -6,7 +6,7 @@ your device.
 
 ## What you need
 
-- An AYN Thor. Other arm64 devices with Android 11 or newer and Vulkan 1.1 may work, but have not been tried.
+- An AYN Thor. Other arm64 devices with Android 11 or newer and Vulkan 1.3 may work, but have not been tried.
 - Your own copy of *FINAL FANTASY X/X-2 HD Remaster* from Steam or GOG, up to date and unmodified.
 - Free space for FFX with **Play from here**: your files (21 GB, on the device, an exFAT SD card or a USB drive), about 1 GB more, and
   5 GB free on the device while it builds. With **Copy into the app**: about 45 GB while installing, 23 GB after.

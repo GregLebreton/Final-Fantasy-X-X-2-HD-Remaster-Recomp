@@ -5,7 +5,8 @@ as an Android app, made for the two screens of the AYN Thor. The game plays on t
 screen shows your party, enemies, Sphere Grid, Garment Grids and more, read live from the game.
 
 <p align="center">
-<img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX; the bottom screen shows the turn order, HP and weaknesses">
+<img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX with the top screen's HP and turn order hidden; the bottom screen shows them, with weaknesses and items">
+<img src="docs/images/ffx-map.jpg" width="49%" alt="Kilika Woods in FFX; the bottom screen shows the map and its treasure chests">
 <img src="docs/images/ffx2-battle.jpg" width="49%" alt="A battle in FFX-2; the bottom screen shows ATB gauges and the enemies">
 <img src="docs/images/ffx-sphere-grid.jpg" width="49%" alt="FFX's Sphere Grid; the bottom screen explains the chosen node">
 <img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="FFX-2's Calm Lands; the bottom screen shows a Garment Grid">
@@ -43,6 +44,10 @@ look for new versions itself (Options > System).
 **Enemy HP not showing on the bottom screen?** Open **Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the
 game again. New installs of v0.1.2 have it on.
 
+**Does it slow down?** Open **Options**, set **Smooth edges** to **Low**, and start the game again. High also turns on
+heavy shading that took over two thirds of the graphics time where it was measured (Kilika Woods, 1080p). For now, Low also makes
+the textures softer. A lighter High is planned.
+
 Updates install over the old version and keep your saves. **Uninstalling deletes them.**
 
 ## What you get
@@ -72,7 +77,7 @@ Reports on these help the most:
 
 - **FFX**: summons, Overdrives, bosses, blitzball, the longer movies, and achievements
 - **FFX-2**: special dresspheres, Creature Creator, Chapters 2 to 5, and the good ending
-- **Any device other than the AYN Thor.** It needs a 64-bit ARM processor, Android 11 or newer and Vulkan 1.1.
+- **Any device other than the AYN Thor.** It needs a 64-bit ARM processor, Android 11 or newer and Vulkan 1.3.
 - **GOG files with this app.** Building on the device has been tested with Steam files.
 - **SD cards and USB drives** with **Play from here**: one player has started the game that way so far
 - **FFX's map and chests** in most areas: only a few have been checked
