@@ -1,135 +1,123 @@
 # Final Fantasy X/X-2 HD Remaster Recomp
 
-Final Fantasy X and X-2 HD Remaster (the PC version, from Steam or GOG) recompiled to native ARM64 code
-as an Android app for a single screen. The optional AYN Thor dual-screen presentation remains in the source
-but is disabled by default.
+Final Fantasy X et X-2 HD Remaster (version PC, Steam ou GOG) recompilés en code natif ARM64
+sous forme d’application Android pour un écran unique. La présentation dual-screen optionnelle de l’AYN Thor
+reste dans le code source, mais elle est désactivée par défaut.
 
-## Origin and this fork
+## Origine et ce fork
 
-This is an adaptation of [RetroWave64's Final Fantasy X/X-2 HD Remaster Recomp](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp), originally made for the AYN Thor's two screens. This fork, maintained as `alfred` on `git.gregandev.fr`, targets a single Android screen by default. The original project and this fork are distributed under the MIT License; see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) and [LICENSE](LICENSE).
+Ce projet est une adaptation du [projet Final Fantasy X/X-2 HD Remaster Recomp de RetroWave64](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp), initialement conçu pour les deux écrans de l’AYN Thor. Ce fork, maintenu par `alfred` sur [Gitea](https://git.gregandev.fr/alfred/Final-Fantasy-X-X-2-HD-Remaster-Recomp), cible par défaut un écran Android unique. Le projet original et ce fork sont distribués sous licence MIT ; voir [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) et [LICENSE](LICENSE).
 
-The current package is `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` for the on-device build), version `0.4.0`.
+Le package actuel est `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` pour la compilation on-device), version `0.4.0`.
 
 <p align="center">
-<img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX with the top screen's HP and turn order hidden; the bottom screen shows them, with weaknesses and items">
-<img src="docs/images/ffx-map.jpg" width="49%" alt="Kilika Woods in FFX; the bottom screen shows the map and its treasure chests">
-<img src="docs/images/ffx2-battle.jpg" width="49%" alt="A battle in FFX-2; the bottom screen shows ATB gauges and the enemies">
-<img src="docs/images/ffx-sphere-grid.jpg" width="49%" alt="FFX's Sphere Grid; the bottom screen explains the chosen node">
-<img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="FFX-2's Calm Lands; the bottom screen shows a Garment Grid">
-<img src="docs/images/ffx-layouts.jpg" width="49%" alt="The options for FFX's layouts; the bottom screen previews Clean top">
-<img src="docs/images/ps2-characters.jpg" width="49%" alt="The PS2 characters page, with a card for each of vyacharin's mods">
+<img src="docs/images/ffx-battle.jpg" width="49%" alt="Un combat dans FFX avec l’ordre des tours et les points de vie cachés sur l’écran du haut ; l’écran du bas affiche les faiblesses et les objets">
+<img src="docs/images/ffx-map.jpg" width="49%" alt="Les bois de Kilika dans FFX ; l’écran du bas affiche la carte et les coffres du trésor">
+<img src="docs/images/ffx2-battle.jpg" width="49%" alt="Un combat dans FFX-2 ; l’écran du bas affiche les jauges ATB et les ennemis">
+<img src="docs/images/ffx-sphere-grid.jpg" width="49%" alt="La Sphere Grid de FFX ; l’écran du bas explique le nœud choisi">
+<img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="Les Calm Lands dans FFX-2 ; l’écran du bas affiche une Garment Grid">
+<img src="docs/images/ffx-layouts.jpg" width="49%" alt="Les options de disposition de FFX ; l’écran du bas prévisualise Clean top">
+<img src="docs/images/ps2-characters.jpg" width="49%" alt="La page des personnages PS2, avec une carte pour chaque mod de vyacharin">
 </p>
 
-*Screenshots from the optional AYN Thor dual-screen presentation: the top screen above, the bottom screen below it, enlarged to the same width.*
+*Captures d’écran de la présentation dual-screen optionnelle de l’AYN Thor : l’écran du haut au-dessus, l’écran du bas en dessous, agrandis à la même largeur.*
 
-**Single-screen Android:** the second-screen presentation is disabled by default. For a Thor dual-screen test build, pass `-PdualScreen=true` to Gradle.
+**Android à écran unique :** la présentation du second écran est désactivée par défaut. Pour une compilation de test dual-screen sur Thor, passe `-PdualScreen=true` à Gradle.
 
-**You need your own copy of the game.** Neither this repository nor its releases hold any of its files: the app
-makes the game on your device, from your own files.
+**Tu as besoin de ta propre copie du jeu.** Ni ce dépôt ni ses versions publiées ne contiennent ses fichiers : l’application construit le jeu sur ton appareil à partir de tes fichiers.
 
-This page is the home of the project: test versions now, the full release later.
+Cette page est l’accueil du projet : versions de test pour l’instant, version complète plus tard.
 
-**v0.4.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
+**v0.4.0 est une version de test précoce.** Des bugs sont possibles ; sauvegarde souvent. Voir [ce qui reste à tester](#ce-qui-reste-a-tester).
 
-## Install
+## Installation
 
-1. Copy the game from your PC to a new folder on the device or an SD card, for example `Download/FFX`:
-   - `FFX.exe`, `data/FFX_Data.vbf` and the `magicFiles/FFX` folder
+1. Copie le jeu depuis ton PC vers un nouveau dossier sur l’appareil ou une carte SD, par exemple `Download/FFX` :
+   - `FFX.exe`, `data/FFX_Data.vbf` et le dossier `magicFiles/FFX`
    - `msvcr110.dll`, `msvcp110.dll`, `fmodex.dll`, `fmod_event.dll`, `iggy_w32.dll`
 
-   For FFX-2: `FFX-2.exe`, `data/FFX2_Data.vbf`, `magicFiles/FFX-2` and the same five DLLs. You can bring one game or both.
-2. Install an APK from the [upstream releases](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases) or build this fork yourself.
-3. Open **FFX/X-2 (builds on device)**, press the game and choose that folder. Then pick one:
-   - **Play from here**: the big file stays where it is and only about 1 GB is copied. Keep the folder. A card or drive has to be
-     exFAT, and must not be taken out while you play.
-   - **Copy into the app**: everything is copied, and you can delete the folder afterwards.
-4. Press the game again, then **Build**. This is done once and takes about 4 to 8 minutes a game on a Thor. Keep the device plugged in, with room for air.
+   Pour FFX-2 : `FFX-2.exe`, `data/FFX2_Data.vbf`, `magicFiles/FFX-2` et les mêmes cinq DLL. Tu peux apporter un jeu ou les deux.
+2. Installe l’APK depuis la [publication v0.4.0 sur Gitea](https://git.gregandev.fr/alfred/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases/tag/v0.4.0) ([téléchargement direct de l’APK](https://git.gregandev.fr/alfred/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases/download/v0.4.0/ffx-recomp-0.4.0-android-arm64.apk)) ou compile ce fork toi-même.
+3. Ouvre **FFX/X-2 (builds on device)**, appuie sur le jeu et choisis ce dossier. Puis choisis une option :
+   - **Play from here** : le gros fichier reste à sa place et seulement environ 1 Go est copié. Garde le dossier. Une carte ou un lecteur doit être en exFAT et ne doit pas être retiré pendant le jeu.
+   - **Copy into the app** : tout est copié, et tu peux ensuite supprimer le dossier.
+4. Appuie de nouveau sur le jeu, puis sur **Build**. Cette opération n’est nécessaire qu’une fois et prend environ 4 à 8 minutes par jeu sur un Thor. Laisse l’appareil branché et avec de l’air autour.
 
-The full steps, controls and space needed are in [docs/testing.md](docs/testing.md).
+Les étapes complètes, les commandes et l'espace nécessaire sont dans [docs/testing.md](docs/testing.md).
 
-**Updating?** v0.1.2 can update itself (Options > System); on v0.1.0, install the new APK over it. Plug the device in and press each game.
-Each is built again this once, about 4 to 5 minutes. Your saves stay, and you don't have to copy your files again.
+**Mise à jour ?** Installe le nouvel APK par-dessus l’ancien avec le même package et la même signature. Les sauvegardes sont conservées. **La désinstallation supprime les sauvegardes.**
 
-**Enemy HP not showing on the bottom screen?** Open **Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the
-game again. New installs of v0.1.2 have it on.
+**Les points de vie des ennemis n’apparaissent pas sur l’écran du bas ?** Ouvre **Options > Gameplay**, règle **Enemy info** sur **Reveal all**, puis redémarre le jeu. Les nouvelles installations de v0.1.2 l’ont activé par défaut. Cette option concerne l’affichage dual-screen optionnel.
 
-**Does it slow down?** Open **Options > Graphics** and set **Preset** to **Performance**, then start the game again.
+**L’application ralentit ?** Ouvre **Options > Graphics**, règle **Preset** sur **Performance**, puis redémarre le jeu.
 
-Updates install over the old version and keep your saves. **Uninstalling deletes them.**
+Les mises à jour s’installent par-dessus l’ancienne version et conservent les sauvegardes. **La désinstallation les supprime.**
 
-## What you get
+## Ce que tu obtiens
 
-- **Both games**, native, with movies, voices and saving
-- **Turbo** (Select + X), and holding R2 to fast-forward scenes in FFX
-- **Shared AP** for FFX, off by default: everyone in the party earns AP, even without taking a turn
-- **FFX's bottom screen**: turn order, HP and MP, weaknesses and damage numbers in battle; the Sphere Grid, items, gear,
-  customizing, Aeons, the Monster Arena and Celestial Weapons outside it. It follows the enemy you aim at, and has a second battle
-  layout, **Spotlight**
-- **FFX's map on the bottom screen**, large, with the area's treasure chests, and a page for the Al Bhed Primers. The top screen's
-  map and battle info can be hidden, and you choose which pages show
-- **FFX-2's bottom screen**: live ATB gauges, a dressphere companion with a learning queue, every Garment Grid in its
-  real shape, and a story tracker (steps for Chapter 1 so far,
-  scene counts for the rest)
-- **Mods that replace game files**, added from a zip or read from your own game folder, each with its own switch. A page for vyacharin's
-  PS2 characters links to the author's downloads; the app has no mods in it. [How mods work](docs/mods.md)
-- **Layouts for FFX**: Clean top, Enemy focus, or your own mix
-- **A start screen** with your save cards, and options for resolution, textures, volume and what the bottom screen shows
-- **Achievements** kept in the app. Sending them to Steam is optional and off by default.
+- **Les deux jeux**, en natif, avec les vidéos, les voix et la sauvegarde
+- **Turbo** (Select + X), et maintien de R2 pour accélérer les scènes dans FFX
+- **Shared AP** pour FFX, désactivé par défaut : tous les membres du groupe gagnent des AP, même sans jouer de tour
+- **L’écran du bas de FFX** : ordre des tours, PV et PM, faiblesses et nombres de dégâts dans les combats ; la Sphere Grid, les objets, l’équipement, la personnalisation, les Invocations, le Monster Arena et les Armes célestes en dehors des combats. Il suit l’ennemi visé et possède une seconde disposition de combat, **Spotlight**
+- **La carte de FFX sur l’écran du bas**, en grand, avec les coffres du trésor de la zone et une page pour les Al Bhed Primers. La carte et les informations de combat de l’écran du haut peuvent être masquées, et tu choisis les pages affichées
+- **L’écran du bas de FFX-2** : jauges ATB en direct, compagnon dressphere avec file d’apprentissage, chaque Garment Grid dans sa forme réelle et un suivi d’histoire (étapes pour le chapitre 1 pour l’instant, nombres de scènes pour les autres)
+- **Les mods qui remplacent des fichiers du jeu**, ajoutés depuis un zip ou lus depuis ton dossier de jeu, chacun avec son propre interrupteur. Une page pour les personnages PS2 de vyacharin renvoie vers les téléchargements de l’auteur ; l’application n’en contient pas. [Comment fonctionnent les mods](docs/mods.md)
+- **Les dispositions de FFX** : Clean top, Enemy focus ou ton propre mélange
+- **Un écran d’accueil** avec tes cartes de sauvegarde et des options pour la résolution, les textures, le volume et ce que montre l’écran du bas
+- **Les succès** conservés dans l’application. Leur envoi à Steam est optionnel et désactivé par défaut.
 
-**Final Fantasy X-2: Last Mission isn't included.** It can be added if people want it, so contact the
-maintainer of this fork if you do.
+**Final Fantasy X-2: Last Mission n’est pas inclus.** Il peut être ajouté si les utilisateurs le demandent ; contacte le responsable de ce fork si c’est ton cas.
 
-The full list, with what has and hasn't been checked, is in [docs/changes.md](docs/changes.md).
+La liste complète, avec ce qui a et n’a pas été vérifié, est dans [docs/changes.md](docs/changes.md).
 
-## What still needs testing
+## Ce qui reste à tester
 
-Reports on these help the most:
+Les retours sur ces points sont les plus utiles :
 
-- **FFX**: summons, Overdrives, bosses, blitzball, the longer movies, and achievements
-- **FFX-2**: special dresspheres, Creature Creator, Chapters 2 to 5, and the good ending
-- **Any device other than the AYN Thor.** It needs a 64-bit ARM processor, Android 11 or newer and Vulkan 1.3.
-- **GOG files with this app.** Building on the device has been tested with Steam files.
-- **SD cards and USB drives** with **Play from here**: one player has started the game that way so far
-- **FFX's map and chests** in most areas: only a few have been checked
-- **Mods**, above all in FFX-2, and **devices with one screen**
-- **Long sessions**
+- **FFX** : invocations, Overdrives, boss, blitzball, les longues vidéos et les succès
+- **FFX-2** : dresspheres spéciaux, Creature Creator, chapitres 2 à 5 et la bonne fin
+- **Tout appareil autre que l’AYN Thor.** Il faut un processeur ARM 64 bits, Android 11 ou plus récent et Vulkan 1.3.
+- **Les fichiers GOG avec cette application.** La build sur l’appareil a été testée avec des fichiers Steam.
+- **Les cartes SD et les lecteurs USB** avec **Play from here** : un joueur a commencé le jeu de cette façon pour l’instant
+- **La carte et les coffres de FFX** dans la plupart des zones : seulement quelques-unes ont été vérifiées
+- **Les mods**, surtout dans FFX-2, et **les appareils avec un seul écran**
+- **Les longues sessions**
 
-Known problems:
+Problèmes connus :
 
-- FFX-2 can slow down badly for a few minutes when the device overheats in heavy places, such as the Calm Lands camp.
-- Achievements sent to Steam: an early version unlocked the wrong one. It is fixed, but not yet confirmed with a real
-  send, so leave **Send to Steam** off if that matters to you.
+- FFX-2 peut ralentir fortement pendant quelques minutes lorsque l’appareil surchauffe dans des lieux exigeants, comme le camp des Calm Lands.
+- Succès envoyés à Steam : une version précoce a déverrouillé le mauvais succès. C’est corrigé, mais l’envoi réel n’est pas encore confirmé ; laisse **Send to Steam** désactivé si cela compte pour toi.
 
 ## Roadmap
 
-The detailed, agent-readable roadmap is [docs/roadmap.md](docs/roadmap.md). Its current priorities are:
+La roadmap détaillée, lisible par les agents, est [docs/roadmap.md](docs/roadmap.md). Ses priorités actuelles sont :
 
-1. **Single-screen Android and display scaling**: `Fit`/`Stretch` modes are implemented; Thor validation is still required.
-2. **FFX-2 story tracker**: written steps for Chapters 2 to 5 and the requirements for each Episode Complete.
-3. **Companion-app improvements**: controller navigation, performance logging, trackers, calculators and presets.
-4. **Performance and heat measurements** before any optional 60 fps mode is offered.
-5. **Later or conditional work**: Steam downloading, RetroAchievements and New Game+.
+1. **Android à écran unique et mise à l’échelle de l’affichage** : les modes `Fit`/`Stretch` sont implémentés ; la validation sur Thor reste nécessaire.
+2. **Suivi d’histoire de FFX-2** : étapes écrites pour les chapitres 2 à 5 et conditions de chaque Episode Complete.
+3. **Améliorations de l’application secondaire** : navigation à la manette, journalisation des performances, suivis, calculatrices et préréglages.
+4. **Mesures de performance et de chaleur** avant toute offre d’un mode 60 fps optionnel.
+5. **Travaux ultérieurs ou conditionnels** : téléchargement Steam, RetroAchievements et New Game+.
 
-The original list of ideas remains in [docs/ideas.md](docs/ideas.md). Features are not promised until their status in the roadmap says they are ready.
+La liste originale d’idées reste dans [docs/ideas.md](docs/ideas.md). Les fonctionnalités ne sont pas promises tant que leur statut dans la roadmap ne les indique pas comme prêtes.
 
-## Reporting a problem
+## Signaler un problème
 
-Open an [issue on the upstream project](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues)
-or report it to the maintainer of this fork, with your device, the place in the game and the log.
-Never attach files from the game or your copy of it.
+Ouvre un [ticket sur Gitea](https://git.gregandev.fr/alfred/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues)
+ou signale-le au responsable de ce fork, avec ton appareil, l’endroit dans le jeu et le journal.
+Ne joins jamais de fichiers provenant du jeu ou de ta copie.
 
-## Building it yourself
+## Compiler toi-même
 
-`tools/build_ondevice.sh` makes the app in the releases. It needs the Android SDK and NDK, a JDK, Python with
-capstone and pefile, and the Termux packages listed in `tools/pack_ondevice.py`. The paths follow the author's own setup, so
-expect to adjust them.
+`tools/build_ondevice.sh` crée l’application pour les releases. Il faut le SDK Android et le NDK, un JDK, Python avec
+capstone et pefile, ainsi que les paquets Termux listés dans `tools/pack_ondevice.py`. Les chemins suivent la configuration
+d’origine de l’auteur ; il faudra probablement les adapter.
 
-How it works: [the build on the device](docs/ondevice.md), [Steam and GOG files](docs/releases.md),
-[Steam sign-in and achievements](docs/steam.md).
+Fonctionnement : [la compilation sur l’appareil](docs/ondevice.md), [fichiers Steam et GOG](docs/releases.md),
+[connexion Steam et succès](docs/steam.md).
 
-## Made with
+## Réalisé avec
 
-This project is written with the help of Claude, Anthropic's AI model. It stands on a lot of other people's
-work: see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md). The code here is under the [MIT License](LICENSE).
+Ce projet a été écrit avec l’aide de Claude, le modèle d’IA d’Anthropic. Il s’appuie sur le travail
+d’beaucoup d’autres personnes : voir [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md). Le code est sous [licence MIT](LICENSE).
 
-Not affiliated with or endorsed by Square Enix or Valve. Final Fantasy X/X-2 HD Remaster is © Square Enix.
+Ce projet n’est ni affilié ni approuvé par Square Enix ou Valve. Final Fantasy X/X-2 HD Remaster est © Square Enix.
