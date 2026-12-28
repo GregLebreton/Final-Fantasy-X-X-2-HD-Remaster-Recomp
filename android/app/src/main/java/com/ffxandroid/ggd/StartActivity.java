@@ -698,6 +698,10 @@ public class StartActivity extends Activity {
         p.add(new OptionsMenu.Row("Save folder", both)).does("Open", () -> "Open", this::openSaveFolder)
                 .says("Opens Android's folder browser at the FFX and FFX-2 save folder.",
                         "Your saves stay in the app's private folder.", "", "");
+        p.add(new OptionsMenu.Row("Import saves", both)).does("Choose folder", () -> "Choose", this::pickImportFolder)
+                .says("Imports FFX and FFX-2 saves from a folder.", "Existing saves with the same names are replaced after confirmation.", "", "");
+        p.add(new OptionsMenu.Row("Export saves", both)).does("Create ZIP", () -> "Create", this::exportSaves)
+                .says("Exports FFX and FFX-2 saves to a ZIP archive.", "Only save files are included.", "", "");
         p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
                 .says("The free software inside this app and its licences.", "", "", "");
         OptionsMenu.Row all = p.add(new OptionsMenu.Row("Restore all defaults", both))
@@ -1064,7 +1068,70 @@ public class StartActivity extends Activity {
         return BigFile.picked(vbf) && !BigFile.there(vbf) && new File(Games.folder(this), g.exe).isFile();
     }
 
-    private static final int OPEN_SAVES = 3;
+    private static final int OPEN_SAVES = 3, IMPORT_SAVES = 4, EXPORT_SAVES = 5;
+
+    private void pickImportFolder() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, IMPORT_SAVES);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(this, "This device has no folder picker.", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void exportSaves() {
+        String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "ffx-saves-" + stamp + ".zip");
+        try {
+            startActivityForResult(i, EXPORT_SAVES);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(this, "This device has no archive picker.", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void confirmImport(android.net.Uri tree) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Import saves")
+                .setMessage("Import FFX and FFX-2 saves from the selected folder? Existing saves with the same names will be replaced.")
+                .setPositiveButton("Import", (d, w) -> runImport(tree))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void runImport(android.net.Uri tree) {
+        final Context app = getApplicationContext();
+        transferMessage("Importing saves…");
+        new Thread(() -> {
+            try {
+                int n = SaveTransfer.importFromTree(app, tree);
+                transferMessage(n + " save(s) imported.");
+            } catch (Exception e) {
+                transferMessage("Import failed: " + e.getMessage());
+            }
+        }, "import-saves").start();
+    }
+
+    private void runExport(android.net.Uri target) {
+        final Context app = getApplicationContext();
+        transferMessage("Creating saves archive…");
+        new Thread(() -> {
+            try {
+                int n = SaveTransfer.exportToZip(app, target);
+                transferMessage(n + " save(s) exported.");
+            } catch (Exception e) {
+                transferMessage("Export failed: " + e.getMessage());
+            }
+        }, "export-saves").start();
+    }
+
+    private void transferMessage(String message) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed())
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+        });
+    }
 
     /** Opens Android's folder browser at the saves, without exposing a file:// URI. */
     private void openSaveFolder() {
@@ -1107,6 +1174,20 @@ public class StartActivity extends Activity {
     @Override
     protected void onActivityResult(int what, int result, Intent data) {
         super.onActivityResult(what, result, data);
+        if (what == IMPORT_SAVES) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                android.net.Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (RuntimeException ignored) { /* the import can still use this grant */ }
+                confirmImport(tree);
+            }
+            return;
+        }
+        if (what == EXPORT_SAVES) {
+            if (result == RESULT_OK && data != null && data.getData() != null) runExport(data.getData());
+            return;
+        }
         if (what == OPEN_SAVES) {
             if (result == RESULT_OK && data != null && data.getData() != null)
                 android.widget.Toast.makeText(this, data.getData().toString(), android.widget.Toast.LENGTH_LONG).show();

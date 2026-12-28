@@ -4,6 +4,12 @@ Final Fantasy X and X-2 HD Remaster (the PC version, from Steam or GOG) recompil
 as an Android app for a single screen. The optional AYN Thor dual-screen presentation remains in the source
 but is disabled by default.
 
+## Origin and this fork
+
+This is an adaptation of [RetroWave64's Final Fantasy X/X-2 HD Remaster Recomp](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp), originally made for the AYN Thor's two screens. This fork, maintained as `alfred` on `git.gregandev.fr`, targets a single Android screen by default. The original project and this fork are distributed under the MIT License; see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) and [LICENSE](LICENSE).
+
+The current package is `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` for the on-device build), version `0.3.0`.
+
 <p align="center">
 <img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX with the top screen's HP and turn order hidden; the bottom screen shows them, with weaknesses and items">
 <img src="docs/images/ffx-map.jpg" width="49%" alt="Kilika Woods in FFX; the bottom screen shows the map and its treasure chests">
@@ -32,7 +38,7 @@ This page is the home of the project: test versions now, the full release later.
    - `msvcr110.dll`, `msvcp110.dll`, `fmodex.dll`, `fmod_event.dll`, `iggy_w32.dll`
 
    For FFX-2: `FFX-2.exe`, `data/FFX2_Data.vbf`, `magicFiles/FFX-2` and the same five DLLs. You can bring one game or both.
-2. Install the APK from [Releases](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases).
+2. Install an APK from the [upstream releases](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/releases) or build this fork yourself.
 3. Open **FFX/X-2 (builds on device)**, press the game and choose that folder. Then pick one:
    - **Play from here**: the big file stays where it is and only about 1 GB is copied. Keep the folder. A card or drive has to be
      exFAT, and must not be taken out while you play.
@@ -70,8 +76,8 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **A start screen** with your save cards, and options for resolution, textures, volume and what the bottom screen shows
 - **Achievements** kept in the app. Sending them to Steam is optional and off by default.
 
-**Final Fantasy X-2: Last Mission isn't included.** It can be added if people want it, so open an
-[issue](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues) if you do.
+**Final Fantasy X-2: Last Mission isn't included.** It can be added if people want it, so contact the
+maintainer of this fork if you do.
 
 The full list, with what has and hasn't been checked, is in [docs/changes.md](docs/changes.md).
 
@@ -94,18 +100,22 @@ Known problems:
 - Achievements sent to Steam: an early version unlocked the wrong one. It is fixed, but not yet confirmed with a real
   send, so leave **Send to Steam** off if that matters to you.
 
-## What's next
+## Roadmap
 
-The execution roadmap for coding agents is [docs/roadmap.md](docs/roadmap.md). Its first task is `DISPLAY-01`: `Fit`/`Stretch` display scaling for full-screen play.
+The detailed, agent-readable roadmap is [docs/roadmap.md](docs/roadmap.md). Its current priorities are:
 
-The next companion-app feature is FFX-2's story tracker: steps for Chapters 2 to 5 and what each Episode Complete needs.
+1. **Single-screen Android and display scaling**: `Fit`/`Stretch` modes are implemented; Thor validation is still required.
+2. **FFX-2 story tracker**: written steps for Chapters 2 to 5 and the requirements for each Episode Complete.
+3. **Companion-app improvements**: controller navigation, performance logging, trackers, calculators and presets.
+4. **Performance and heat measurements** before any optional 60 fps mode is offered.
+5. **Later or conditional work**: Steam downloading, RetroAchievements and New Game+.
 
-Ideas for later include an optional 60 fps mode, downloading your own copy from Steam inside the app, and New Game+ for FFX.
-Those are not promised. The list is in [docs/ideas.md](docs/ideas.md), and suggestions are welcome.
+The original list of ideas remains in [docs/ideas.md](docs/ideas.md). Features are not promised until their status in the roadmap says they are ready.
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues) with your device, the place in the game and the log.
+Open an [issue on the upstream project](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues)
+or report it to the maintainer of this fork, with your device, the place in the game and the log.
 Never attach files from the game or your copy of it.
 
 ## Building it yourself
