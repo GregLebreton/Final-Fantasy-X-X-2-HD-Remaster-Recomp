@@ -9,6 +9,8 @@
  * Reads give the machine up (hle_block_begin), so that a slow card holds up only the thread that
  * reads. A read that fails is not the end of the file: the thread waits, asks for the file again
  * and goes on where it was once the drive is back, and the app shows a message meanwhile.
+ *
+ * The same calls show the archive with the files of data/mods in it (ffx_mods.c), in the app's own copy too.
  * FFX_FOLDER_LOG=1 writes how the reading goes to the log every 30 seconds. */
 #ifdef __ANDROID__
 #include <errno.h>
@@ -23,7 +25,9 @@
 #include <unistd.h>
 #include "win32hle.h"
 #include "ffx_shims.h"
+#include "ffx_mods.h"
 
+const char *ffx_dir(void);                                  /* ffx_main.c */
 int hle_file_fd(uint32_t h);                               /* kernel32_ext.c */
 const char *ffx_game_exe(void);                            /* ffx_main.c */
 
@@ -66,6 +70,76 @@ static int on(void) {
     static int v = -1;
     if (v < 0) { const char *e = getenv("FFX_FOLDER"); v = e && *e == '1'; }
     return v;
+}
+
+/* GameActivity.openMod(uri): the same for a mod's file in the picked folder */
+static int app_open_mod(const char *uri) {
+    JNIEnv *e = SDL_AndroidGetJNIEnv();
+    jobject act = e ? (jobject)SDL_AndroidGetActivity() : NULL;
+    if (!act) return -1;
+    jclass c = (*e)->GetObjectClass(e, act);
+    jmethodID m = (*e)->GetMethodID(e, c, "openMod", "(Ljava/lang/String;)I");
+    jstring s = m ? (*e)->NewStringUTF(e, uri) : NULL;
+    int fd = s ? (int)(*e)->CallIntMethod(e, act, m, s) : -1;
+    if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e), fd = -1;
+    if (s) (*e)->DeleteLocalRef(e, s);
+    (*e)->DeleteLocalRef(e, c);
+    (*e)->DeleteLocalRef(e, act);
+    return fd;
+}
+/* GameActivity.modList(): the mods that are on (Mods.tell); "" without any */
+static char *app_mods(void) {
+    JNIEnv *e = SDL_AndroidGetJNIEnv();
+    jobject act = e ? (jobject)SDL_AndroidGetActivity() : NULL;
+    char *out = NULL;
+    if (!act) return strdup("");
+    jclass c = (*e)->GetObjectClass(e, act);
+    jmethodID m = (*e)->GetMethodID(e, c, "modList", "()Ljava/lang/String;");
+    jstring s = m ? (jstring)(*e)->CallObjectMethod(e, act, m) : NULL;
+    if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e), s = NULL, fprintf(stderr, "[mods] the list could not be made\n");
+    const char *u = s ? (*e)->GetStringUTFChars(e, s, NULL) : NULL;
+    if (u) out = strdup(u), (*e)->ReleaseStringUTFChars(e, s, u);
+    if (s) (*e)->DeleteLocalRef(e, s);
+    (*e)->DeleteLocalRef(e, c);
+    (*e)->DeleteLocalRef(e, act);
+    return out ? out : strdup("");
+}
+
+/* FFX_MODS=1: files from the mods that are on. One list for each archive, made when it is first opened */
+static int mods_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("FFX_MODS"); v = e && *e == '1'; }
+    return v;
+}
+static struct { char name[24]; ffx_mods *m; int made; } g_mods[2];
+static ffx_mods *mods_of(const char *name) {
+    for (int i = 0; i < 2; i++) if (g_mods[i].made && !strcmp(g_mods[i].name, name)) return g_mods[i].m;
+    return NULL;
+}
+static char *g_list, *volatile g_rigs;                      /* the mods' lines; the folders with bone files, for ffx_face.c */
+const char *ffx_mods_rigs(void) { return g_rigs; }          /* NULL: not known yet */
+static void mods_list(void) {
+    if (g_list) return;
+    char *all = app_mods(), *rigs = calloc(1, strlen(all) + 1), *r = rigs, *w = all;
+    for (char *d = all, *e; *d; d = e) {
+        e = strchr(d, '\n'), e = e ? e + 1 : d + strlen(d);
+        size_t n = (size_t)(e - d);
+        if (!strncmp(d, "rig:", 4)) memcpy(r, d + 4, n - 4), r += n - 4;
+        else memmove(w, d, n), w += n;
+    }
+    *w = 0;
+    ffx_mods_open_doc = app_open_mod;
+    g_list = all, g_rigs = rigs;
+}
+static void mods_make(const char *name, int fd) {
+    for (int i = 0; i < 2 && mods_on(); i++) {
+        if (g_mods[i].made && !strcmp(g_mods[i].name, name)) return;
+        if (g_mods[i].made) continue;
+        mods_list();
+        g_mods[i].m = ffx_mods_open(fd, name, g_list), g_mods[i].made = 1;
+        snprintf(g_mods[i].name, sizeof g_mods[i].name, "%s", name);
+        return;
+    }
 }
 
 static const char *archive_of(const char *path) {
@@ -128,11 +202,22 @@ static recomp_func_t base(const char *name) {
 void ffx_CreateFileA(void) {
     static recomp_func_t f;
     if (!f) f = base("CreateFileA");
-    const char *path = on() && A32(0) ? (const char *)hle_ptr(A32(0)) : NULL, *name = path ? archive_of(path) : NULL;
+    if (!on() && !mods_on()) { f(); return; }
+    const char *path = A32(0) ? (const char *)hle_ptr(A32(0)) : NULL, *name = path ? archive_of(path) : NULL;
     if (!name || (A32(1) & 0x40000000u) || A32(4) != 3) {
         f();
-        int was = on() ? slot_of(g_eax) : -1;               /* a closed handle's number, now another file's */
+        int was = slot_of(g_eax);                           /* a closed handle's number, now another file's */
         if (was >= 0) g_open[was].h = 0;
+        return;
+    }
+    if (!on()) {                                            /* the app's own copy: only watched for its mods */
+        f();
+        int own = g_eax == 0xFFFFFFFFu ? -1 : hle_file_fd(g_eax);
+        if (own >= 0) mods_make(name, own);
+        int k = slot_of(g_eax);
+        for (int i = 0; k < 0 && i < MAXH; i++) if (!g_open[i].h || hle_file_fd(g_open[i].h) < 0) k = i;
+        if (own >= 0 && k < 0) hle_fatal("[mods] too many handles on %s", name);
+        if (own >= 0) g_open[k].h = g_eax, snprintf(g_open[k].name, sizeof g_open[k].name, "%s", name);
         return;
     }
     hle_block_begin();
@@ -154,6 +239,7 @@ void ffx_CreateFileA(void) {
     for (int i = 0; k < 0 && i < MAXH; i++) if (!g_open[i].h || hle_file_fd(g_open[i].h) < 0) k = i;
     if (own < 0 || k < 0 || dup3(fd, own, O_CLOEXEC) != own) hle_fatal("[folder] no file object for %s", name);
     close(fd);
+    mods_make(name, own);
     g_open[k].h = h;
     snprintf(g_open[k].name, sizeof g_open[k].name, "%s", name);
     hle_set_last_error(0);
@@ -162,12 +248,14 @@ void ffx_CreateFileA(void) {
 
 /* (h, buf, n, &read, overlapped); 0: not one of ours */
 int ffx_folder_read(void) {
-    int k = on() ? slot_of(A32(0)) : -1;
+    int k = on() || mods_on() ? slot_of(A32(0)) : -1;
     if (k < 0) return 0;
     int fd = hle_file_fd(A32(0));
     if (fd < 0) { g_open[k].h = 0; return 0; }
     char name[24];
     strcpy(name, g_open[k].name);
+    ffx_mods *mods = mods_of(name);
+    if (!on() && !mods) return 0;
     uint8_t *buf = (uint8_t *)hle_ptr(A32(1));
     uint32_t n = A32(2), pread_va = A32(3), got = 0;
     static int fail_at = -1;                                /* tests: reads fail for 10 s, this long after the start */
@@ -175,14 +263,35 @@ int ffx_folder_read(void) {
     if (fail_at < 0) { const char *e = getenv("FFX_FOLDER_FAIL"); fail_at = e ? atoi(e) : 0, t0 = now_ms(); }
     hle_block_begin();
     double t = now_ms();
-    int lost = 0;
+    int lost = 0, bad = 0;
     while (got < n) {
+        uint32_t want = n - got;
+        if (mods) {                                         /* the list, a mod's file, or as much as is the archive's own */
+            off_t at = lseek(fd, 0, SEEK_CUR);
+            int64_t span = at < 0 ? 0 : ffx_mods_span(mods, (uint64_t)at);
+            if (!span) break;
+            uint64_t most = (uint64_t)(span < 0 ? -span : span);
+            if (most < want) want = (uint32_t)most;
+            if (span < 0) {
+                int64_t r = ffx_mods_read(mods, (uint64_t)at, buf + got, want);
+                if (r <= 0) {                               /* its drive is away, or the file was taken out */
+                    if (++bad > 6) break;
+                    if (on() && !lost++) app_lost(1);
+                    do usleep(500000); while (on() && !again(fd, name, at));
+                    continue;
+                }
+                bad = 0;
+                got += (uint32_t)r, lseek(fd, at + r, SEEK_SET);
+                continue;
+            }
+        }
         double s = (now_ms() - t0) / 1e3;
         int fake = fail_at && s > fail_at && s < fail_at + 10;
-        ssize_t r = fake ? (errno = EIO, -1) : read(fd, buf + got, n - got);
+        ssize_t r = fake ? (errno = EIO, -1) : read(fd, buf + got, want);
         if (r > 0) { got += (uint32_t)r; continue; }
         if (r == 0) break;
         if (errno == EINTR) continue;
+        if (!on()) break;                                   /* the app's own storage does not come and go */
         off_t at = lseek(fd, 0, SEEK_CUR);
         if (!lost++) {
             fprintf(stderr, "[folder] %s cannot be read at %lld: %s; waiting for it\n", name, (long long)at, strerror(errno));
@@ -197,16 +306,44 @@ int ffx_folder_read(void) {
     return 1;
 }
 
+/* the archive's end and size with the mods in it: (h, dist, &distHigh, method), (h, &high) */
+static ffx_mods *mods_h(uint32_t h) { int k = slot_of(h); return k < 0 || hle_file_fd(h) < 0 ? NULL : mods_of(g_open[k].name); }
+void ffx_SetFilePointer(void) {                             /* ffx_kernel32.c's Ex calls use these too */
+    static recomp_func_t f;
+    if (!f) f = base("SetFilePointer");
+    ffx_mods *m = A32(3) == 2 ? mods_h(A32(0)) : NULL;
+    if (!m) { f(); return; }
+    uint32_t *hi = A32(2) ? (uint32_t *)hle_ptr(A32(2)) : NULL;
+    int64_t to = (hi ? (int64_t)((uint64_t)*hi << 32 | A32(1)) : (int64_t)(int32_t)A32(1)) + (int64_t)ffx_mods_size(m);
+    if (to < 0 || lseek(hle_file_fd(A32(0)), (off_t)to, SEEK_SET) < 0) { hle_set_last_error(131); RET(0xFFFFFFFFu, 4); }
+    if (hi) *hi = (uint32_t)((uint64_t)to >> 32);
+    hle_set_last_error(0);
+    RET((uint32_t)to, 4);
+}
+void ffx_GetFileSize(void) {
+    static recomp_func_t f;
+    if (!f) f = base("GetFileSize");
+    ffx_mods *m = mods_h(A32(0));
+    if (!m) { f(); return; }
+    if (A32(1)) MEM32(A32(1)) = (uint32_t)(ffx_mods_size(m) >> 32);
+    hle_set_last_error(0);
+    RET((uint32_t)ffx_mods_size(m), 2);
+}
+
 static const win32hle_shim g_files[] = { { "CreateFileA", ffx_CreateFileA }, { 0, 0 } };
+static const win32hle_shim g_modfiles[] = { { "SetFilePointer", ffx_SetFilePointer }, { "GetFileSize", ffx_GetFileSize }, { 0, 0 } };
 void ffx_files_register(void) {
-    if (!on()) return;
+    if (!on() && !mods_on()) return;
     win32hle_register(g_files);
-    fprintf(stderr, "[folder] the archive is read from the picked folder\n");
+    if (mods_on()) win32hle_register(g_modfiles);
+    if (on()) fprintf(stderr, "[folder] the archive is read from the picked folder\n");
 }
 #else   /* a PC: the game folder is an ordinary one */
 #include "win32hle.h"
 #include "ffx_shims.h"
 void ffx_CreateFileA(void) { static recomp_func_t f; if (!f) f = ffx_find_shim("CreateFileA"); f(); }
 int ffx_folder_read(void) { return 0; }
+void ffx_SetFilePointer(void) { static recomp_func_t f; if (!f) f = ffx_find_shim("SetFilePointer"); f(); }
+void ffx_GetFileSize(void) { static recomp_func_t f; if (!f) f = ffx_find_shim("GetFileSize"); f(); }
 void ffx_files_register(void) { }
 #endif

@@ -1,6 +1,6 @@
 /* A measuring test for 60 fps (docs/60fps.md): FFX draws a second time between two game steps. The game
  * still takes its 30 steps a second; nothing is blended, so the picture is no smoother. It answers what
- * the extra frames cost and what in the game runs double. Off unless FFX_EXTRA is set: 1 in the field,
+ * the extra frames cost and what in the game runs double (the effects no longer do: ffx_effects.c). Off unless FFX_EXTRA is set: 1 in the field,
  * 2 in battles too. Never in movies, menus, at the title, or while Turbo or R2 is on.
  *
  * The game has the means itself: its main loop (0x820AE0) reads how many steps to take from EXEC_STEPS,
@@ -17,6 +17,9 @@
 #include <time.h>
 #include "win32hle.h"
 #include "ffx_addr.h"
+
+void ffx_effects_pre(int pass);   /* ffx_effects.c: STOCK, STEP or EXTRA */
+void ffx_effects_post(void);
 
 enum { STOCK, STEP, EXTRA };
 static int g_mode = -1;          /* FFX_EXTRA: 0 off, 1 field, 2 battles too */
@@ -76,11 +79,13 @@ void ffx_extra_pre(int calm) {
         g_next_extra = g_kind == STEP;
         MEM8(EXEC_STEPS) = g_kind == STEP;
     }
+    ffx_effects_pre(g_kind);
     g_cpu0 = sec(CLOCK_THREAD_CPUTIME_ID), g_wall0 = sec(CLOCK_MONOTONIC);
 }
 
 void ffx_extra_post(void) {
     if (!ffx_extra_on()) return;
+    ffx_effects_post();
     g_game[g_kind].cpu += sec(CLOCK_THREAD_CPUTIME_ID) - g_cpu0;
     g_game[g_kind].wall += sec(CLOCK_MONOTONIC) - g_wall0;
     g_game[g_kind].n++;

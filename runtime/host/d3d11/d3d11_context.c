@@ -46,6 +46,7 @@ static void cx_ClearRenderTargetView(void) {               /* (this, rtv, float 
     memcpy(col.float32, APTR(2), 16);
     VkImageSubresourceRange r = { VK_IMAGE_ASPECT_COLOR_BIT, v->mip, 1, v->layer, v->nlayers };
     ffx_split_why = 3;
+    if (ffx_draw_defer_clear(v, &(VkClearValue){ .color = col }, VK_IMAGE_ASPECT_COLOR_BIT, &r)) RET(0, 3);
     VkCommandBuffer cmd = ffx_vk_cmd();
     ffx_vk_barrier(cmd);
     vkCmdClearColorImage(cmd, v->tex->img, VK_IMAGE_LAYOUT_GENERAL, &col, 1, &r);
@@ -64,6 +65,7 @@ static void cx_ClearDepthStencilView(void) {               /* (this, dsv, flags,
     if (!a) RET(0, 5);
     VkImageSubresourceRange r = { a, v->mip, 1, v->layer, v->nlayers };
     ffx_split_why = 3;
+    if (ffx_draw_defer_clear(v, &(VkClearValue){ .depthStencil = ds }, a, &r)) RET(0, 5);
     VkCommandBuffer cmd = ffx_vk_cmd();
     ffx_vk_barrier(cmd);
     vkCmdClearDepthStencilImage(cmd, v->tex->img, VK_IMAGE_LAYOUT_GENERAL, &ds, 1, &r);

@@ -21,6 +21,8 @@
         android:extractNativeLibs="true"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="${cleartext}">
+        <!-- test versions only: Android's profiler may look at them -->
+        <profileable android:shell="${profileable}" />
         <!-- The front door: FFX or FFX-2, and where the game files go when they are missing. -->
         <activity android:name=".StartActivity"
             android:screenOrientation="sensorLandscape"

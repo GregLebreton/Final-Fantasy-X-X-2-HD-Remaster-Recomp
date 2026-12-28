@@ -14,11 +14,25 @@
 #define HOOK_POINT_MATRIX   ffx_hook_004C9EB0   /* point times matrix, thiscall f(out, in) */
 #define HOOK_CLEAR_SLOTS    ffx_hook_00598B50   /* clear the slots with a key, thiscall f(unused, key) */
 #define HOOK_SPELL_DATA     ffx_hook_007E3B70   /* spell data offsets to pointers, f(dst, src) */
+#define HOOK_FX_PROCESS     ffx_hook_00787E00   /* the effects: their update half (0) and drawing half (1) */
+#define HOOK_FX_LOOP        ffx_hook_007FF680   /* the start of the main loop's drawing pass of the effects */
+#define HOOK_FX_GS1         ffx_hook_007EB580   /* effects, one of the pass's calls (op_gs1_transfer) */
+#define HOOK_FX_FIELD       ffx_hook_009083E0   /* effects: the field's particles */
+#define HOOK_FX_PARTS       ffx_hook_00762240   /* effects: the parts */
+#define HOOK_FX_OT          ffx_hook_007EC470   /* effects: the ordering tables */
+#define HOOK_VFX_REGISTER   ffx_hook_006A52F0   /* puts a geometry on the frame's effect list, thiscall f(flags) */
+#define HOOK_VFX_PATH       ffx_hook_00645840   /* ends a path of that list */
+#define HOOK_VFX_EVENT      ffx_hook_00656940   /* adds a draw event to it, thiscall f(16 bytes) */
 /* ---- FFX-2.exe: hooked functions */
 #define HOOK_SPELL_DATA_2   ffx_hook_0067C9D0   /* the same job in FFX-2 */
 
 /* ---- FFX.exe: called */
 #define OPEN_MENU    0x00821750u   /* f(menu id) */
+/* the effects at 60 fps (ffx_effects.c; names and layouts: ffx-rust) */
+#define VFX_REGISTER 0x006A52F0u
+#define VFX_PATH     0x00645840u
+#define VFX_EVENT    0x00656940u
+#define DYNGEO_GET   0x0063FDB0u   /* f(render data, segment, vertices, indices): room in this frame's buffer */
 
 /* ---- FFX.exe: data */
 #define DATA_LO      0x00C0A000u   /* the exe's whole data section, */
@@ -39,6 +53,11 @@
 #define FRAME_DIVIDER 0x00C30E88u  /* screen refreshes a frame: 2 in play */
 #define EXEC_STEPS   0x00C496D4u   /* u8, game steps to take this pass: 1, or 0 to draw only */
 #define STEPS_BEHIND 0x012FB808u   /* passes still to catch up */
+#define VFX_TYPE     0x00C322AAu   /* u8, the kind of effect being drawn */
+#define VFX_TABLE    0x00CCCA6Cu   /* -> the effects' geometries */
+#define VFX_SKIP     0x012FB7D0u   /* u32, not 0: nothing is handed to the renderer */
+#define PHYRE_SCENE  0x00CCB9D8u
+#define DYNGEO_BUFFERS 0x00CDEDF0u /* -> -> +4 this frame's vertex buffer, +8 how many (2) */
 /* battle */
 #define BATTLE_LO    0x0112A000u   /* the battle globals, */
 #define BATTLE_HI    0x01135000u   /* to here */
@@ -47,6 +66,10 @@
 #define ITEM_BIN_PTR 0x0112A940u
 #define TURN_LIST    0x0112AA00u   /* 32 entries: u8 who, u8, u16 ticks */
 #define TURN_PREVIEW 0x0112C9E6u   /* u8, the list holds the highlighted command's preview */
+/* characters and their moves (ffx_face.c; names: ffx-rust) */
+#define CHR_COUNT    0x023C44E0u   /* u32 */
+#define CHR_ARRAY    0x023C44E4u   /* 0x880 bytes each: u16 number, +2 u8 in use */
+#define TEX_ANIM     0x02310000u   /* 64 x 0x30: +0 the pictures, +4 work, +8 the state asked for, +0xF a flag byte a state */
 /* choosing a target (names: ffx-rust; checked in battle dumps of 2026-12-15) */
 #define BTL_WIN_OPEN 0x023CC08Cu   /* u32, not 0 while someone's commands are up */
 #define BTL_WIN_DEPTH 0x023CC092u  /* u16, which of the windows has the cursor */

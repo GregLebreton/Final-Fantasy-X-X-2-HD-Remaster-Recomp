@@ -32,6 +32,13 @@ final class Picked implements BigFile.Place {
     }
     static void forget(Context c, String archive) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(archive).commit(); }
 
+    /** The archives played from a picked folder. */
+    static java.util.List<Uri> all(Context c) {
+        java.util.List<Uri> out = new java.util.ArrayList<>();
+        for (Object s : c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getAll().values()) if (s instanceof String) out.add(Uri.parse((String) s));
+        return out;
+    }
+
     private Uri doc(File f) {
         String s = kept.getString(f.getName(), null);
         return s == null ? null : Uri.parse(s);
@@ -52,7 +59,7 @@ final class Picked implements BigFile.Place {
     @Override public long modified(File f) { return ask(f, DocumentsContract.Document.COLUMN_LAST_MODIFIED); }
 
     /** An open file of its own each time, one that can be read at any place. */
-    private static ParcelFileDescriptor open(Context c, Uri doc) throws IOException {
+    static ParcelFileDescriptor open(Context c, Uri doc) throws IOException {
         ParcelFileDescriptor p;
         try { p = c.getContentResolver().openFileDescriptor(doc, "r"); }
         catch (SecurityException | IllegalArgumentException | IllegalStateException e) { throw new IOException("the folder can no longer be read", e); }

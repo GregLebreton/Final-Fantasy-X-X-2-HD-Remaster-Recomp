@@ -58,12 +58,14 @@ public class GameActivity extends SDLActivity {
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.SHARED_AP, false) ? "1" : "0", true);
             android.content.SharedPreferences prefs = getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE);
             /* only when the bottom screen shows the party and the turn order in its place */
-            android.system.Os.setenv("FFX_HIDE_HUD", prefs.getBoolean(StartActivity.HIDE_HUD, false) && prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 0
+            android.system.Os.setenv("FFX_HIDE_HUD", prefs.getBoolean(StartActivity.HIDE_HUD, true) && prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 0
                     && BattlePanel.findDisplay(this, getDisplay()) != null ? "1" : "0", true);
             /* only when the bottom screen has the map in its place */
-            android.system.Os.setenv("FFX_HIDE_MAP", prefs.getBoolean(StartActivity.HIDE_MAP, false) && prefs.getBoolean(StartActivity.PAGES_X[4], true)
+            android.system.Os.setenv("FFX_HIDE_MAP", prefs.getBoolean(StartActivity.HIDE_MAP, true) && prefs.getBoolean(StartActivity.PAGES_X[4], true)
                     && BattlePanel.findDisplay(this, getDisplay()) != null ? "1" : "0", true);
             android.system.Os.setenv("FFX_ENCOUNTERS", new String[] { "1", "0", "2" }[Math.max(0, Math.min(2, prefs.getInt(StartActivity.ENCOUNTERS, 0)))], true);
+            android.system.Os.setenv("FFX_MODS", prefs.getBoolean(StartActivity.MODS, true) ? "1" : "0", true);   /* which: modList */
+            android.system.Os.setenv("FFX_EXTRA", BuildConfig.FOLDER_TEST && prefs.getBoolean(StartActivity.FPS60, false) ? "2" : "0", true);
             android.system.Os.setenv("FFX_TOUCH_CHANGE",
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.TOUCH_CHANGE, false) ? "1" : "0", true);
             boolean folder = BigFile.picked(new java.io.File(Games.folder(this), game().data));   /* ffx_files.c */
@@ -90,6 +92,7 @@ public class GameActivity extends SDLActivity {
     /** The battle panel on the bottom screen, when there is one (X2Screens draws FFX-2's). */
     private void showPanel() {
         if (panel != null || isFinishing()) return;
+        if (BuildConfig.FOLDER_TEST && new java.io.File(Games.folder(this), "nopanel.txt").exists()) return;   /* to measure what it costs */
         android.view.Display bottom = BattlePanel.findDisplay(this, getDisplay());
         if (bottom == null) return;
         try {
@@ -118,6 +121,18 @@ public class GameActivity extends SDLActivity {
 
     /** Frames shown per second, from the game (ffx_jni.c); 0 until it presents its first. */
     private static native float nativeFps();
+
+    private int slow, fine;
+
+    /** Twice a second: a game that can't hold its 30 frames gets the time the bottom screen's drawing takes. After
+     *  a second below 27 the panel redraws less often, until the game has held 29 for five seconds. */
+    private void behind(float fps) {
+        if (fps <= 0) return;
+        slow = fps < 27 ? slow + 1 : 0;
+        fine = fps >= 29 ? fine + 1 : 0;
+        if (slow >= 2) BattlePanel.ease = true;
+        else if (fine >= 10) BattlePanel.ease = BuildConfig.FOLDER_TEST && new java.io.File(Games.folder(this), "slowpanel.txt").exists();   /* to measure it */
+    }
     private static native boolean nativeTurbo();   /* ffx_jni.c: Turbo on and in effect */
 
     private static native String nativeEarned(int k);   /* the k-th achievement earned since the start, or null */
@@ -160,6 +175,7 @@ public class GameActivity extends SDLActivity {
                 float f = 0;
                 boolean turbo = false;
                 try { f = nativeFps(); turbo = nativeTurbo(); } catch (UnsatisfiedLinkError e) { /* the game library not loaded yet */ }
+                behind(f);
                 String fps = f > 0 ? String.format(java.util.Locale.US, "%.0f fps", f) : "-- fps";
                 t.setText(hide[0] ? (turbo ? "TURBO" : "") : fps + (turbo ? "   TURBO" : ""));
                 t.setAlpha(hide[0] && !turbo ? 0.02f : 1f);   /* nearly clear, still tappable */
@@ -184,6 +200,10 @@ public class GameActivity extends SDLActivity {
     public int openArchive(String name) {
         return BigFile.place instanceof Picked ? ((Picked) BigFile.place).descriptor(name) : -1;
     }
+
+    /** The mods that are on, and a file of one in the picked folder; asked by the game's threads (ffx_files.c). */
+    public String modList() { return Mods.tell(this); }
+    public int openMod(String uri) { return Mods.open(this, uri); }
 
     private AlertDialog lost;
 

@@ -56,6 +56,7 @@ def licences(usr, pcrecomp):
     # the Java libraries (android/app/build.gradle.kts, and what they bring): texts in tools/licenses, from their projects
     lt = os.path.join(HERE, 'tools', 'licenses')
     parts += [(n, [os.path.join(lt, f) for f in fs]) for n, fs in (
+        ('ffx-rust (the 60 fps test: how effects are shown again, runtime/host/ffx_effects.c)', ['ffx-rust.txt']),
         ('JavaSteam 1.8.0 (signing in to Steam, achievements)', ['javasteam.txt']),
         ('Protocol Buffers for Java 4.31.1', ['protobuf.txt']),
         ('Bouncy Castle 1.77', ['bouncycastle.txt']),
@@ -131,6 +132,11 @@ def main():
     own = dict(zip(('libexe_convert.so', 'libexe_pool.so'), build_native.build(TERMUX)))
     for name, src in own.items():
         shutil.copy(src, os.path.join(jni, name))
+
+    extra = os.environ.get('TEST_LIBS')                      # test builds only: a folder of more libraries
+    if extra:
+        for name in sorted(os.listdir(extra)):
+            shutil.copy(os.path.join(extra, name), jni)
 
     files = {}                                              # path in the zip: path here, or bytes
 

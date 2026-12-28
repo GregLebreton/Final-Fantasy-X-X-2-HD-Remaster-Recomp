@@ -12,10 +12,14 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
   v0.1.2, together with hiding the battle info on the top screen and a random battle setting. [Notes](ffx-battle-options.md)
 - **FFX's mini-map on the bottom screen**, drawn large, close up or the whole area. In v0.1.2. [Notes](ffx-map.md)
 - **Mod support**, for mods that replace game files, such as character models and textures. The aim is to use the same files
-  as on PC, from a `data/mods` folder. PC mods that change the game's program can't run here. Not started, no mod tried yet.
+  as on PC, from a `mods` folder beside your own copy of the game. PC mods that change the game's program can't run here.
+  In v0.2.0: replaced files load in both games, each mod has its own switch, and the PS2 characters' faces are done by the
+  app; other mods that need a DLL are incomplete. [Notes](mods.md)
 
 ## Being looked at
 
+- **Mods inside the app**: adding a downloaded zip, and a screen for the PS2 characters, are in v0.2.0. A larger list, or
+  the download button on Nexus Mods, may come later; the button needs their approval for a public app. [Notes](mods.md)
 - **60 fps, as an option.** 30 fps stays the normal mode. 60 only comes once it holds up over long play without touching
   the game's timing. Measured in FFX: drawing at 60 fits on the Thor, with almost no room left in heavy
   places. The smooth movement itself is not written. [Notes](60fps.md)
@@ -31,6 +35,7 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
 - **New Game+**: keep your abilities, gear and collectibles, and rebuild your stats. Perhaps with three modes, one of them
   with stronger enemies. [Design notes](feasibility.md#planned-new-game-for-ffx-after-the-picture-works)
 - A true skip for in-game scenes, where holding R2 speeds them up today
+  Project Spira's way is worth trying: run the whole scene at full speed behind a black screen. See "From Project Spira" below.
 - A fiend page: fiends by area, with what they drop and how to overkill them
 - A page for reaching 100% without an outside guide
 - **Warnings before you miss something for good**: items you can lose and points of no return, worded without spoilers.
@@ -53,3 +58,17 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
 
 - The same page layout in both games
 - Using the bottom screen with the controller
+
+## From Project Spira (read 27 December 2026)
+
+[Project Spira](https://github.com/Darmasus/Project-Spira) is FFX for the PS2 (USA) on a Windows PC, also by static recompilation. It is GPL-3.0, so we
+copy none of its code; what follows is what its notes say, in our words. Its addresses are the PS2 game's and don't fit the remaster. Nothing here has
+been tried in our app.
+
+- **Skipping scenes.** It plays every step of a scene at 12 to 13 times normal speed behind a black screen, so story flags are still set. Two scenes took
+  2.4 and 5.6 seconds. Ending the scene's timed waits early was faster, but once hung on a white screen, so the waits must stay.
+- **Cutscene models everywhere.** It loads the detailed cutscene models in place of the ones used in the field. Whether the remaster's files allow the same,
+  and what that costs on the Thor, is not known.
+- **60 fps.** It moves the drawn shapes halfway between two pictures and leaves the game's logic at 30. The Thor's heavier scenes have little room for that ([60fps.md](60fps.md)).
+- **Script names.** One script function that turns a character's lip movement on and off is named (507E). Could help with the PS2 faces' mouths.
+- **Options.** Always-full Overdrive, HP and MP always full, and more Gil, as switches.

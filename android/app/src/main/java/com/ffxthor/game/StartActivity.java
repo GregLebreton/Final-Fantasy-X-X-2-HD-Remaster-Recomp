@@ -44,8 +44,11 @@ public class StartActivity extends Activity {
     static final int[] LOUD = { 0, 20, 40, 60, 80, 100 };
     static boolean calm(android.content.Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(CALM, false); }
     static final String PREFS = "options", SKIP_TUTORIALS = "skip_tutorials", TURBO_SPEED = "turbo_speed",
-            HIGH_RES = "high_res", HIGH_TEXTURES = "high_textures", HIGH_QUALITY = "high_quality",
+            HIGH_RES = "high_res", HIGH_TEXTURES = "high_textures", HIGH_QUALITY = "high_quality",   /* smooth edges */
+            SHADOWS = "full_shadows", SHADING = "ambient_shading",
             SHARED_AP = "shared_ap",             /* FFX: everyone in the party earns AP (a cheat) */
+            MODS = "mods",                       /* both: files from data/mods (ffx_mods.c) */
+            FPS60 = "fps60",                     /* FFX, test version only: draws each step twice (ffx_extra.c) */
             TOUCH_CHANGE = "touch_change",       /* FFX-2: change dresspheres from the garment grid page */
             FOLLOW_AIM = "follow_aim",           /* FFX: the bottom screen shows the enemy being targeted */
             HIDE_MAP = "hide_map",               /* FFX: no mini-map on the top screen */
@@ -53,6 +56,9 @@ public class StartActivity extends Activity {
             FIRST_PAGE = "first_page",           /* FFX: the bottom screen's page outside battle at the start, by PAGES_X */
             HIDE_HUD = "hide_hud",               /* FFX: no party and turn order on the top screen in battles */
             ENCOUNTERS = "encounters",           /* FFX: 0 normal, 1 no random battles, 2 ten times as many */
+            OWN_PICTURE = "own_picture", OWN_LAYOUT = "own_layout",   /* Custom was chosen, also while the settings equal a preset */
+            BALANCED_KEPT = "balanced_kept",     /* 0.1.2's Balanced was moved to today's, which smooths edges too */
+            LAYOUT_KEPT = "layout_kept",         /* the layout defaults of 0.1.2 were written down for who had them */
             BATTLE_LAYOUT = "battle_layout",     /* FFX's battle page: 0 Full, 1 Spotlight */
             REVEAL_ENEMIES = "reveal_enemies",   /* the battle panel: all enemy info, not only what Scan or Sensor shows */
             HIDE_FPS = "hide_fps",
@@ -153,6 +159,32 @@ public class StartActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        /* Smooth edges on High used to bring the shadows with it: whoever had it keeps them */
+        SharedPreferences old = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!old.contains(SHADOWS) && old.getBoolean(HIGH_QUALITY, false)) old.edit().putBoolean(SHADOWS, true).apply();
+        /* Balanced was high textures alone, and Smooth edges Low; without this it would now read as Custom */
+        if (!old.contains(BALANCED_KEPT)) {
+            SharedPreferences.Editor e = old.edit().putBoolean(BALANCED_KEPT, true);
+            if (old.getBoolean(HIGH_TEXTURES, false) && !old.getBoolean(HIGH_RES, false) && !old.getBoolean(HIGH_QUALITY, false)
+                    && !old.getBoolean(SHADOWS, false) && !old.getBoolean(SHADING, false) && !old.getBoolean(OWN_PICTURE, false)) e.putBoolean(HIGH_QUALITY, true);
+            e.apply();
+        }
+        /* new players with two screens begin with Clean top. Whoever had the app before keeps what they had, also what they never touched */
+        if (!old.contains(LAYOUT_KEPT)) {
+            SharedPreferences.Editor e = old.edit().putBoolean(LAYOUT_KEPT, true);
+            boolean before = true;
+            try {
+                android.content.pm.PackageInfo i = getPackageManager().getPackageInfo(getPackageName(), 0);
+                before = i.firstInstallTime != i.lastUpdateTime;
+            } catch (android.content.pm.PackageManager.NameNotFoundException x) { /* not possible: this app */ }
+            /* with one screen it is off: nothing leaves the top one, also if another is connected some day */
+            if (before || BattlePanel.findDisplay(this, getDisplay()) == null) {
+                if (!old.contains(HIDE_HUD)) e.putBoolean(HIDE_HUD, false);
+                if (!old.contains(HIDE_MAP)) e.putBoolean(HIDE_MAP, false);
+                if (!old.contains(FIRST_PAGE)) e.putInt(FIRST_PAGE, 0);
+            }
+            e.apply();
+        }
         SteamLink.later(this);   /* achievements earned while there was no network */
         if (Updater.ON && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(Updater.AUTO, true)) Updater.look(this, false);
         root = new FrameLayout(this);
@@ -163,8 +195,10 @@ public class StartActivity extends Activity {
     protected void onResume() {
         super.onResume();
         paused = false;
+        askZips();                /* when a zip was in place before the picker had closed */
         Updater.listen(() -> {
             if (isFinishing() || isDestroyed()) return;
+            if (options && ps2) return;
             if (options && menu != null) menu.refresh(); else showUpdate();
         });
         immersive();
@@ -235,7 +269,7 @@ public class StartActivity extends Activity {
         backdrop.setSaveX2(savesX2.length > 0 ? savesX2[saveIndexX2] : null);
         root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         menu = null;
-        if (options) { showOptions(); return; }
+        if (options) { if (ps2) showPs2(); else showOptions(); return; }
         if (bottom != null) bottom.setOver(null);
 
         LinearLayout row = new LinearLayout(this);
@@ -399,9 +433,10 @@ public class StartActivity extends Activity {
 
         p = new OptionsMenu.Page("Graphics");
         m.pages.add(p);
-        final String[] keys = { HIGH_RES, HIGH_TEXTURES, HIGH_QUALITY };
-        final boolean[][] sets = { { false, false, false }, { false, true, false }, { true, true, true } };
+        final String[] keys = { HIGH_RES, HIGH_TEXTURES, HIGH_QUALITY, SHADOWS, SHADING };
+        final boolean[][] sets = { { false, false, false, false, false }, { false, true, true, false, false }, { true, true, true, true, false } };
         OptionsMenu.Row preset = p.add(new OptionsMenu.Row("Preset", both)).picks(0, () -> {
+            if (prefs.getBoolean(OWN_PICTURE, false)) return sets.length;
             for (int i = 0; i < sets.length; i++) {
                 boolean same = true;
                 for (int j = 0; j < keys.length; j++) same &= prefs.getBoolean(keys[j], false) == sets[i][j];
@@ -409,27 +444,93 @@ public class StartActivity extends Activity {
             }
             return sets.length;
         }, i -> {
-            SharedPreferences.Editor e = prefs.edit();
-            for (int j = 0; j < keys.length; j++) e.putBoolean(keys[j], sets[i][j]);
+            SharedPreferences.Editor e = prefs.edit().putBoolean(OWN_PICTURE, i == sets.length);
+            if (i < sets.length) for (int j = 0; j < keys.length; j++) e.putBoolean(keys[j], sets[i][j]);
             e.apply();
         }, "Performance", "Balanced", "Quality", "Custom").starts()
-                .says("Sets Resolution, Textures and Smooth edges in one go. Change one of them yourself and this shows Custom.", "Picture quality in both games.",
+                .says("Resolution, textures, edges, shadows and shading in one go. Choose Custom to set each one yourself.", "Picture quality in both games.",
                         "Performance. The steady 30 fps we measured was with these settings.", "");
-        preset.shown = sets.length;
-        preset.under = new String[] { "720p, low, low", "720p, high, low", "1080p, high, high", "your own mix" };
+        preset.preset = true;
+        preset.under = new String[] { "720p, all low", "720p, sharp", "1080p, shadows", "each by itself" };
         p.add(OptionsMenu.flag(prefs, "Resolution", both, HIGH_RES, false, "720p", "1080p")).starts()
                 .says("How many pixels the game draws. 1080p looks sharper.", "Sharpness, and the work for the graphics chip.", "720p.", "1080p is more than twice as many pixels.");
         p.add(OptionsMenu.flag(prefs, "Textures", both, HIGH_TEXTURES, false, "Low", "High")).starts()
-                .says("How detailed characters, clothes and places look.", "Picture detail and memory.", "Low.", "");
-        p.add(OptionsMenu.flag(prefs, "Smooth edges", both, HIGH_QUALITY, false, "Low", "High")).starts()
-                .says("Softens jagged lines around characters and objects (anti-aliasing).", "Edges, and the work for the graphics chip.", "Low.", "");
+                .says("How detailed characters, clothes and places look, also far away.", "Picture detail and memory.", "Low.", "");
+        p.add(OptionsMenu.flag(prefs, "Smooth edges", both, HIGH_QUALITY, false, "Off", "On")).starts()
+                .says("Softens jagged lines around characters and objects (anti-aliasing).", "Edges. Little work for the graphics chip.", "Off.", "");
+        p.add(OptionsMenu.flag(prefs, "Shadows", both, SHADOWS, false, "Simple", "Full")).starts()
+                .says("Full adds real shadows under characters.", "Shadows. Little work for the graphics chip.", "Simple.", "");
+        p.add(OptionsMenu.flag(prefs, "Ambient shading", both, SHADING, false, "Off", "On")).starts()
+                .says("Darkens corners and creases a little (HDAO).", "Depth in the picture, and a lot of work for the graphics chip.", "Off.",
+                        "The heaviest option here. If the game slows down, turn this off first.");
+        for (OptionsMenu.Row o : p.all) if (o != preset) under(o, preset, sets.length, prefs, OWN_PICTURE, true);
         p.add(OptionsMenu.flag(prefs, "FPS counter", both, HIDE_FPS, false, "Shown", "Hidden")).starts()
                 .says("The small frame rate readout in the corner of the top screen.", "Only what you see. The game runs the same.", "", "While playing, tap that corner to show or hide it.");
 
         if (BattlePanel.findDisplay(this, getDisplay()) != null) {
             p = new OptionsMenu.Page("Dual Screen");
             m.pages.add(p);
-            p.add(new OptionsMenu.Row("Bottom screen brightness", both)).picks(0, () -> {
+            OptionsMenu.Row lay = new OptionsMenu.Row("Layout", x).picks(0, () -> {
+                if (prefs.getBoolean(OWN_LAYOUT, false)) return 2;
+                boolean map = prefs.getBoolean(HIDE_MAP, true);
+                int first = prefs.getInt(FIRST_PAGE, 4);
+                if (prefs.getInt(BATTLE_LAYOUT, 0) == 1) return !map && first == 0 ? 1 : 2;
+                return prefs.getBoolean(HIDE_HUD, true) && map && first == 4 && prefs.getBoolean(PAGES_X[4], true) ? 0 : 2;
+            }, i -> {
+                if (i == 2) { prefs.edit().putBoolean(OWN_LAYOUT, true).apply(); return; }
+                SharedPreferences.Editor e = prefs.edit().putBoolean(OWN_LAYOUT, false).putInt(BATTLE_LAYOUT, i).putBoolean(HIDE_HUD, i == 0).putBoolean(HIDE_MAP, i == 0).putInt(FIRST_PAGE, i == 0 ? 4 : 0);
+                if (i == 0) e.putBoolean(PAGES_X[4], true);
+                e.apply();
+            }, LayoutDemo.NAME).starts();
+            lay.preset = true;
+            lay.demo = new LayoutDemo(this);
+            lay.first = () -> prefs.getBoolean(PAGES_X[prefs.getInt(FIRST_PAGE, 4)], true) ? prefs.getInt(FIRST_PAGE, 4) : 0;
+            lay.seen = () -> new boolean[] { prefs.getInt(BATTLE_LAYOUT, 0) == 1, prefs.getBoolean(HIDE_HUD, true),
+                    prefs.getBoolean(HIDE_MAP, true) && prefs.getBoolean(PAGES_X[4], true) };
+            p.add(lay.says("Where things go on the two screens. Choose Custom to set each part yourself.",
+                    "FFX, in battles and while walking around.", "", ""));
+            final int at = p.all.size();
+            p.add(new OptionsMenu.Row("Battle layout", x)).picks(0, () -> prefs.getInt(BATTLE_LAYOUT, 0) == 1 ? 1 : 0,
+                            i -> prefs.edit().putInt(BATTLE_LAYOUT, i).apply(), "Full", "Spotlight").starts()
+                    .says("Full shows the party, the turn order and the enemies. Spotlight gives the whole bottom screen to the enemies, their weakness first.",
+                            "Battles in FFX. The top screen stays the same.", "", "Tap an enemy to see its details, in either layout.");
+            p.add(OptionsMenu.flag(prefs, "Battle info on top", x, HIDE_HUD, false, true, "Shown", "Hidden")).starts()
+                    .says("Hidden takes the party's HP and MP and the turn order off the top screen. The bottom screen shows them.",
+                            "Battles in FFX, with the Full layout. Spotlight doesn't show the party, so there they stay on top.", "",
+                            "Commands and damage numbers stay on the top screen.");
+            p.add(OptionsMenu.flag(prefs, "Map on top", x, HIDE_MAP, false, true, "Shown", "Hidden")).starts()
+                    .says("Hidden takes the game's small map off the top screen. The Map page on the bottom screen has it, larger.",
+                            "Walking around in FFX. If the Map page is off, the map stays on top.", "", "");
+            p.add(OptionsMenu.flag(prefs, "Follow your aim", x, FOLLOW_AIM, true, true, "On", "Off")).starts()
+                    .says("When you choose a target, the bottom screen shows that enemy by itself.", "Battles in FFX, in either layout.", "On.",
+                            "You can still tap an enemy. Your tap stays until you aim at another one.");
+            final int[] order = { 0, 4, 1, 2, 3 };
+            p.add(new OptionsMenu.Row("First page", x)).picks(1, () -> {
+                for (int i = 0; i < 5; i++) if (order[i] == prefs.getInt(FIRST_PAGE, 4)) return i;
+                return 0;
+            }, i -> prefs.edit().putInt(FIRST_PAGE, order[i]).apply(), "Party", "Map", "Arena", "Celestial", "Primers").starts()
+                    .says("The page the bottom screen opens with.", "Outside battles in FFX.", "", "If that page is off, it opens with Party.");
+            String[] pageName = { null, "Arena page", "Celestial page", "Primers page", "Map page" }, pageSays = { null,
+                    "The Monster Arena: which monsters you have caught, by area.", "The celestial weapons, their crests and sigils, and where they are.",
+                    "The Al Bhed Primers: which you have, and where the others are.", "The map of where you are, larger than the game's own." };
+            for (int i = 1; i < 5; i++) {
+                int k = order[i];
+                p.add(OptionsMenu.flag(prefs, pageName[k], x, PAGES_X[k], true, true, "Shown", "Hidden")).starts()
+                        .says(pageSays[k], "The bottom screen outside battles in FFX. Hidden takes its button away.", "", "The Party page is always there.");
+            }
+            for (int i = at; i < p.all.size(); i++) {      /* what the two layouts set, and what only Custom shows */
+                OptionsMenu.Row o = p.all.get(i);
+                under(o, lay, 2, prefs, OWN_LAYOUT, !o.name.equals("Follow your aim") && (!o.name.endsWith(" page") || o.name.equals("First page")));
+            }
+            p.add(OptionsMenu.flag(prefs, "Chests on the map", x, CHESTS, true, true, "Shown", "Hidden")).starts()
+                    .says("Marks the treasure chests of the area on the Map page, and people who have something for you: gold until you have it, then grey.",
+                            "The Map page in FFX.", "", "Touch one to see if you have it. Touch it again to see what it is.");
+            p.add(new OptionsMenu.Row("Follow the game's menu", both)).picks(1, () -> (prefs.getBoolean(STAY_X, false) ? 0 : 1) + (prefs.getBoolean(FOLLOW_X2, false) ? 2 : 0),
+                            i -> prefs.edit().putBoolean(STAY_X, (i & 1) == 0).putBoolean(FOLLOW_X2, (i & 2) != 0).apply(), "Off", "FFX", "FFX-2", "Both").starts()
+                    .says("The bottom screen opens the page that fits when you open Items, Equip, the Sphere Grid, Garment Grids and other menus in the game.",
+                            "The game or games you choose here. Battles always have their own page.", "",
+                            "Off keeps the page you chose.");
+            p.add(new OptionsMenu.Row("Brightness", both)).picks(0, () -> {
                 int now = prefs.getInt(BottomLight.KEY, 0);
                 for (int i = 0; i < BottomLight.LEVELS.length; i++) if (BottomLight.LEVELS[i] == now) return i;
                 return 0;
@@ -447,48 +548,12 @@ public class StartActivity extends Activity {
                     .says("Turns the bottom screen down low while you play without touching it.",
                             "The bottom screen in both games. A touch, a battle or an achievement lights it up again.", "",
                             "The touch that lights it up does nothing else.");
-            OptionsMenu.Row anim = OptionsMenu.flag(prefs, "Bottom screen animations", both, CALM, false, "Full", "Reduced");
+            OptionsMenu.Row anim = OptionsMenu.flag(prefs, "Animations", both, CALM, false, "Full", "Reduced");
             final IntConsumer keep = anim.set;
             anim.set = i -> { keep.accept(i); if (bottom != null) bottom.backdrop.calm = calm(this); };
             p.add(anim).says("Reduced stops what moves only for show: floating lights, pulses and glows.",
                     "The bottom screen here and in both games. HP bars, turn gauges and damage numbers still move.", "Full.", "");
-            p.add(new OptionsMenu.Row("Battle layout", x)).picks(0, () -> prefs.getInt(BATTLE_LAYOUT, 0) == 1 ? 1 : 0,
-                            i -> prefs.edit().putInt(BATTLE_LAYOUT, i).apply(), "Full", "Spotlight").starts()
-                    .says("Full shows the party, the turn order and the enemies. Spotlight gives the whole bottom screen to the enemies, their weakness first.",
-                            "Battles in FFX. The top screen stays the same.", "", "Tap an enemy to see its details, in either layout.");
-            p.add(OptionsMenu.flag(prefs, "Follow your aim", x, FOLLOW_AIM, true, true, "On", "Off")).starts()
-                    .says("When you choose a target, the bottom screen shows that enemy by itself.", "Battles in FFX, in either layout.", "On.",
-                            "You can still tap an enemy. Your tap stays until you aim at another one.");
-            p.add(OptionsMenu.flag(prefs, "Battle info on top", x, HIDE_HUD, false, "Shown", "Hidden")).starts()
-                    .says("Hidden takes the party's HP and MP and the turn order off the top screen. The bottom screen shows them.",
-                            "Battles in FFX, with the Full layout. Spotlight doesn't show the party, so there they stay on top.", "",
-                            "Commands and damage numbers stay on the top screen.");
-            p.add(OptionsMenu.flag(prefs, "Map on top", x, HIDE_MAP, false, "Shown", "Hidden")).starts()
-                    .says("Hidden takes the game's small map off the top screen. The Map page on the bottom screen has it, larger.",
-                            "Walking around in FFX. If the Map page is off, the map stays on top.", "", "");
-            p.add(OptionsMenu.flag(prefs, "Chests on the map", x, CHESTS, true, true, "Shown", "Hidden")).starts()
-                    .says("Marks the treasure chests of the area on the Map page, and people who have something for you: gold until you have it, then grey.",
-                            "The Map page in FFX.", "", "Touch one to see if you have it. Touch it again to see what it is.");
-            final int[] order = { 0, 4, 1, 2, 3 };
-            p.add(new OptionsMenu.Row("First page", x)).picks(0, () -> {
-                for (int i = 0; i < 5; i++) if (order[i] == prefs.getInt(FIRST_PAGE, 0)) return i;
-                return 0;
-            }, i -> prefs.edit().putInt(FIRST_PAGE, order[i]).apply(), "Party", "Map", "Arena", "Celestial", "Primers").starts()
-                    .says("The page the bottom screen opens with.", "Outside battles in FFX.", "", "If that page is off, it opens with Party.");
-            String[] pageName = { null, "Arena page", "Celestial page", "Primers page", "Map page" }, pageSays = { null,
-                    "The Monster Arena: which monsters you have caught, by area.", "The celestial weapons, their crests and sigils, and where they are.",
-                    "The Al Bhed Primers: which you have, and where the others are.", "The map of where you are, larger than the game's own." };
-            for (int i = 1; i < 5; i++) {
-                int k = order[i];
-                p.add(OptionsMenu.flag(prefs, pageName[k], x, PAGES_X[k], true, true, "Shown", "Hidden")).starts()
-                        .says(pageSays[k], "The bottom screen outside battles in FFX. Hidden takes its button away.", "", "The Party page is always there.");
-            }
-            p.add(OptionsMenu.flag(prefs, "Follow the game's menu", x, STAY_X, false, "On", "Off")).starts()
-                    .says("The bottom screen changes with the game's menu: Items, Sphere Grid, Equip, Customize, Overdrive and Aeons each have a page.",
-                            "FFX's menus only. Battles always have their own page.", "On.", "Off keeps the page you chose.");
-            p.add(OptionsMenu.flag(prefs, "Follow the game's menu", x2, FOLLOW_X2, true, "On", "Off")).starts()
-                    .says("Opens the page that fits when you open Equip, Garment Grids, Abilities or Dresspheres in the game, and goes back after.",
-                            "FFX-2's menus only. Battles always have their own page.", "", "If you pick another page yourself, it stays there.");
+            BattlePanel.calm = calm(this);
         }
 
         p = new OptionsMenu.Page("Audio");
@@ -525,9 +590,50 @@ public class StartActivity extends Activity {
                 "On", "Short", "Off").starts()
                 .says("The message on the bottom screen when you earn an achievement.", "Only the message. Achievements are still earned, listed and sent as before.",
                         "", "On stays for 6 seconds, Short for 3.");
-        p.add(new OptionsMenu.Row("View achievements", both)).does("Open the list", () -> "Open", () -> {
-            fromOptions = true; options = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build();
-        }).says("Every achievement in both games, the ones you have earned first.", "", "", "");
+
+        p = new OptionsMenu.Page("Mods");
+        m.pages.add(p);
+        java.util.List<Mods.Mod> mods = Mods.list(this);
+        p.add(new OptionsMenu.Row("PS2 characters", x)).does("Open", () -> Ps2Mods.count(prefs, mods), () -> { ps2 = true; Mods.said = ""; build(); })
+                .says("The PS2 heads, faces and hair for seven characters. See which ones you have, turn them on or off, and get the others.", "FFX.", "",
+                        "Mods by vyacharin on Nexus Mods. You download them there, then add the zip here. Faces are simpler than on PC.");
+        OptionsMenu.Row zip = p.add(new OptionsMenu.Row("Add a mod from a zip", both)).does("Choose the zip", () -> Mods.adding.isEmpty() ? "Choose" : "Adding\u2026", this::pickZip)
+                .says("Choose a mod you downloaded. The app unpacks it and puts it in the list. Hold a file to choose several.", "Your copy of the game is not changed.", "", "Only zip files. A 7z or rar has to be unpacked first.");
+        zip.say = () -> Mods.said;
+        p.add(new OptionsMenu.Row("How to add a mod", both)).does("Show me", () -> "Open", () -> m.read("#How to add a mod\n"
+                + "The easy way: download the mod as a zip, then choose Add a mod from a zip on this page.\n\n"
+                + "#By hand\n"
+                + "1. Download the mod and unpack it.\n"
+                + "2. Go to the folder of your FFX / X-2 copy, the one with FFX.exe that you chose in this app. Make a folder named mods in it, "
+                + "and copy the mod's folder into that.\n"
+                + "    For example: FFX.exe, data, mods/Name of the mod\n"
+                + "3. Open Options again. The mod is in the list, with its own switch.\n\n"
+                + "#Good to know\n"
+                + "To take a mod out, delete its folder.\n"
+                + "If two mods bring the same file, the one higher in the list is used. The list goes by the folders' names.\n"
+                + "Mods for the PC version that replace files can work. A program that comes with a mod (a .dll) can't run here. "
+                + "What it does will be missing, except for the PS2 characters' faces, which the app does itself.\n"
+                + "Files laid out as on PC, straight in data/mods, work as well.\n"
+                + "Mods can also go into this app's own folder: Android/data/" + getPackageName() + "/files/mods"))
+                .says("Where to put a mod, and what can work.", "", "", "");
+        p.add(OptionsMenu.flag(prefs, "All mods", both, MODS, true, true, "On", "Off")).starts()
+                .says("Mods replace files of the game with their own. Off turns all of them off at once and keeps their own switches.",
+                        "Models, textures and other files. Your copy of the game is not changed.", "On. Without mods it does nothing.",
+                        "New, with little testing so far. If a game won't start, turn this off.");
+        for (Mods.Mod o : mods) {
+            if (Ps2Mods.shows(o)) continue;       /* its switch is on its card */
+            OptionsMenu.Row r = p.add(OptionsMenu.flag(prefs, o.name, o.game, Mods.KEY + o.id, true, true, "On", "Off")).starts()
+                    .says((o.loose ? "The files lying straight in data/mods. They count as one mod." : "This mod's files, in place of the game's own.")
+                                    + (o.theirs ? " In your game's folder." : " In the app's folder."),
+                            o.game == x ? "FFX." : o.game == x2 ? "FFX-2." : "", "", "");
+            r.keep = true;
+            r.say = () -> Mods.about(prefs, mods, o);
+        }
+        Mods.read(mods, m::refresh);
+        Mods.look(this, () -> {           /* the picked folder takes a moment */
+            if (!options || menu != m) return;
+            if (m.quiet() && !Mods.sign(Mods.list(this)).equals(Mods.sign(mods))) build(); else m.refresh();
+        });
 
         p = new OptionsMenu.Page("Experimental");
         m.pages.add(p);
@@ -535,41 +641,50 @@ public class StartActivity extends Activity {
                 .says("Change dresspheres in battle from the Garment Grid on the bottom screen.",
                         "Battles in FFX-2. It presses the game's own buttons, so ATB, gates and restrictions still count.",
                         "Off, unless you want to help test it.", "Not tested yet in boss battles, or with Curse or Petrify.");
+        if (BuildConfig.FOLDER_TEST)   /* not for players until the movement in between is there (docs/60fps.md) */
+            p.add(OptionsMenu.flag(prefs, "60 fps test", x, FPS60, true, "On", "Off")).starts()
+                    .says("Shows 60 pictures a second in FFX. It does not look smoother yet: each picture is shown twice.",
+                            "The field and battles in FFX. Menus, movies and Turbo stay as they are.", "Off, unless you want to help test it.",
+                            "Uses more power. Where the device can't keep up, the game runs slow.");
 
         p = new OptionsMenu.Page("System");
         m.pages.add(p);
-        p.add(new OptionsMenu.Row("App version", both)).says("The version of this app. Please include it when you report a problem.", "", "", "").value = () -> BuildConfig.VERSION_NAME;
-        if (Updater.ON) {
-            OptionsMenu.Row up = p.add(new OptionsMenu.Row("Updates", both)).does("Check now", this::updateState, () -> {
+        if (!Updater.ON)
+            p.add(new OptionsMenu.Row("App version", both)).says("The version of this app. Please include it when you report a problem.", "", "", "").value = () -> BuildConfig.VERSION_NAME;
+        else {
+            OptionsMenu.Row up = p.add(new OptionsMenu.Row("Version and updates", both)).does("Check now",
+                    () -> BuildConfig.VERSION_NAME + (Updater.state == Updater.State.IDLE && Updater.problem.isEmpty() ? "" : "  \u00B7  " + updateState()), () -> {
                 if (Updater.state == Updater.State.FOUND) { options = false; left = true; build(); updatePressed(); }
                 else Updater.look(this, true);
-            }).says("Looks for a newer version of this app on its GitHub page. You choose whether to download it.",
+            }).says("The version of this app; please include it when you report a problem. Checking looks for a newer one on its GitHub page, and you choose whether to download it.",
                     "This app only. Your saves, settings and game files are kept.", "", "");
             up.say = () -> Updater.problem;
             p.add(OptionsMenu.flag(prefs, "Look for updates", both, Updater.AUTO, true, true, "On", "Off"))
                     .says("Looks for a newer version each time the app opens, and shows a button on the start screen when there is one.",
                             "Nothing is downloaded until you say so. Nothing about you, your saves or your games is sent.", "On.", "");
         }
-        p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
-                .says("The free software inside this app and its licences.", "", "", "");
-        for (Games.Game g : Games.ALL) {
-            String s = g == Games.FFX ? "FFX" : "FFX-2";
-            OptionsMenu.Row f = p.add(new OptionsMenu.Row("Check " + s + " files", g == Games.FFX ? x : x2)).does("Check now", () -> fileState(g), () -> checkAgain(g))
-                    .says("Reads your copy of " + g.title + " again and compares it with the original from Steam or GOG.",
-                            "Nothing is changed. It only looks for missing, incomplete or changed files.", "", "");
-            if (BuildConfig.PLAY_FOLDER)
-                p.add(new OptionsMenu.Row(s + " plays from", g == Games.FFX ? x : x2)).does("Choose a folder",
-                        () -> BigFile.picked(new File(Games.folder(this), g.data)) ? "Your folder" : "The app's copy",
-                        () -> { if (!BuildService.running) pickFolder(); })
-                    .says("Where the game's big file is: in the folder you chose, or copied into the app.",
-                            "Choose a folder again to change it, or if you moved it.", "", "SD cards and USB drives have had little testing.");
-            f.say = () -> {
+        OptionsMenu.Row f = p.add(new OptionsMenu.Row("Check game files", both)).does("Check now", () -> each(fileState(Games.FFX), fileState(Games.FFX2)),
+                        this::checkAgain)
+                .says("Reads your copies of both games again and compares them with the originals from Steam or GOG.",
+                        "Nothing is changed. It only looks for missing, incomplete or changed files.", "", "");
+        f.say = () -> {
+            StringBuilder t = new StringBuilder();
+            boolean fine = true;
+            for (Games.Game g : Games.ALL) {
                 GameFiles.Result r = checked.get(g);
                 if (r == null) return "";
-                if (!r.note.isEmpty()) return "This copy " + r.note;
-                return looked.contains(g) ? "Checked just now: everything is as it should be." : "";
-            };
-        }
+                if (!r.note.isEmpty()) t.append(t.length() > 0 ? " " : "").append(g == Games.FFX ? "FFX" : "FFX-2").append(": this copy ").append(r.note);
+                fine &= r.note.isEmpty() && looked.contains(g);
+            }
+            return t.length() > 0 ? t.toString() : fine ? "Checked just now: everything is as it should be." : "";
+        };
+        if (BuildConfig.PLAY_FOLDER)
+            p.add(new OptionsMenu.Row("Games play from", both)).does("Choose a folder", () -> each(playsFrom(Games.FFX), playsFrom(Games.FFX2)),
+                            () -> { if (!BuildService.running) pickFolder(); })
+                    .says("Where the games' big files are: in the folder you chose, or copied into the app.",
+                            "Choose a folder again to change it, or if you moved it.", "", "SD cards and USB drives have had little testing.");
+        p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
+                .says("The free software inside this app and its licences.", "", "", "");
         OptionsMenu.Row all = p.add(new OptionsMenu.Row("Restore all defaults", both))
                 .says("Puts every setting in every category back to how it came. You see the list and confirm first.",
                         "Settings only. Saves, game files, achievements and your Steam account stay.", "", "");
@@ -586,6 +701,66 @@ public class StartActivity extends Activity {
         m.requestFocus();
     }
 
+    private boolean ps2;                  /* the PS2 characters over the Options menu */
+    private Ps2Mods ps2View;
+
+    private void showPs2() {
+        Ps2Mods v = ps2View = new Ps2Mods(this, getSharedPreferences(PREFS, MODE_PRIVATE), Mods.list(this), page -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page))); }
+            catch (android.content.ActivityNotFoundException e) { android.widget.Toast.makeText(this, "This device has no browser.", android.widget.Toast.LENGTH_LONG).show(); }
+        }, this::pickZip, () -> { ps2 = false; ps2View = null; build(); });
+        card = null;
+        cardX2 = null;
+        shownGame = 0;
+        showBottom();
+        if (bottom != null) { bottom.setGame(0); bottom.setOver(v.info = new Ps2Mods.Info(bottom.getContext(), v)); }
+        backdrop.setGame(0);
+        root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        v.requestFocus();
+        Mods.look(this, () -> { if (ps2View == v) v.show(Mods.list(this)); });
+    }
+
+    private void pickZip() {
+        if (!Mods.adding.isEmpty()) return;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/zip", "application/x-zip-compressed", "application/octet-stream" });
+        // Downloads, the newest first, is where a browser leaves the zip; without this the picker opens wherever it was last.
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                android.provider.DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"));
+        try { startActivityForResult(i, ZIP); }
+        catch (android.content.ActivityNotFoundException e) { android.widget.Toast.makeText(this, "This device has no file picker.", android.widget.Toast.LENGTH_LONG).show(); }
+    }
+
+    /** The mods are unpacked: whether the downloads may go. */
+    private void askZips() {
+        java.util.List<android.net.Uri> l = Mods.spare;
+        if (l.isEmpty() || !Mods.adding.isEmpty() || isFinishing() || isDestroyed() || paused) return;
+        Mods.spare = new java.util.ArrayList<>();
+        boolean one = l.size() == 1;
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(one ? "Delete the zip?" : "Delete the " + l.size() + " zips?")
+                .setMessage((one ? "The mod is in the app now, so the zip you downloaded is not needed any more." : "The mods are in the app now, so the zips you downloaded are not needed any more.")
+                        + " Deleting can't be undone; you would have to download " + (one ? "it" : "them") + " again.")
+                .setPositiveButton("Delete", (d, w) -> Mods.deleteZips(this, l, () -> { if (options && !isFinishing() && !isDestroyed() && !paused) build(); }))
+                .setNegativeButton("Keep", null).show();
+    }
+
+    /** Two answers in one line: once when they are the same. */
+    private static String each(String x, String x2) { return x.equals(x2) ? x : "FFX: " + x + "  \u00B7  X-2: " + x2; }
+
+    private String playsFrom(Games.Game g) { return BigFile.picked(new File(Games.folder(this), g.data)) ? "Your folder" : "The app's copy"; }
+
+    /** A line that shows only while its preset is on Custom, or while it differs from how it came and the preset does not set it.
+     *  Changing it makes the preset Custom, so it does not disappear under the player's hand. */
+    private static void under(OptionsMenu.Row o, OptionsMenu.Row preset, int custom, SharedPreferences prefs, String own, boolean covered) {
+        o.sub = true;
+        o.covered = covered;
+        o.only = () -> preset.get.getAsInt() == custom || !covered && o.get.getAsInt() != o.def;
+        IntConsumer set = o.set;
+        o.set = i -> { set.accept(i); prefs.edit().putBoolean(own, true).apply(); };
+    }
+
     /** What is known of a game's files, in a few words. */
     private String fileState(Games.Game g) {
         if (BuildConfig.ON_DEVICE && BuildService.running) return "Busy";
@@ -597,17 +772,19 @@ public class StartActivity extends Activity {
 
     /** The whole check once more, whatever was known. */
     private final java.util.Set<Games.Game> looked = new java.util.HashSet<>();
-    private void checkAgain(Games.Game g) {
+    private void checkAgain() {
         if (checking || BuildConfig.ON_DEVICE && BuildService.running) return;
-        getSharedPreferences("files", MODE_PRIVATE).edit().remove(g.lib).apply();
-        checked.remove(g);
-        looked.add(g);
-        files(g);
+        for (Games.Game g : Games.ALL) {
+            getSharedPreferences("files", MODE_PRIVATE).edit().remove(g.lib).apply();
+            checked.remove(g);
+            looked.add(g);
+        }
+        files(Games.FFX);          /* the other one when the menu is drawn again after it */
     }
 
     /** The open source parts, then their licences in full where the app carries them. */
     private String credits() {
-        StringBuilder s = new StringBuilder("#FINAL FANTASY X / X-2\n\u00A9 SQUARE ENIX. This app has none of the game's files: it runs your own copy.\n\n#Free software in this app\n"
+        StringBuilder s = new StringBuilder("#FINAL FANTASY X / X-2\n\u00A9 SQUARE ENIX. This app has none of the game's files: it runs your own copy.\n\n" + Ps2Mods.CREDITS + "\n#Free software in this app\n"
                 + "pcrecomp - MIT\nSDL2 - zlib licence\nlibvpx, libogg, libvorbis - BSD\nJavaSteam - MIT\nProtocol Buffers - BSD\n"
                 + "Bouncy Castle - Bouncy Castle licence (MIT style)\nZXing, Kotlin and its coroutines, Ktor, OkHttp, Okio, Apache Commons - Apache 2.0\n");
         try (java.io.InputStream in = getAssets().open("licenses.txt")) {
@@ -791,6 +968,7 @@ public class StartActivity extends Activity {
     /** The device\'s Back key in the Options menu goes back to the games. */
     @Override
     public void onBackPressed() {
+        if (options && ps2 && ps2View != null) { ps2View.back(); return; }
         if (options && menu != null) { menu.back(); return; }
         if (awards) { awards = steamCode = false; steamGo++; options = fromOptions; fromOptions = false; build(); return; }
         super.onBackPressed();
@@ -858,7 +1036,7 @@ public class StartActivity extends Activity {
 
     // ---------------------------------------------------------------- the public APK: files and builds
 
-    private static final int PICK = 1;
+    private static final int PICK = 1, ZIP = 2;
 
     /** The game is played from a folder that can't be reached now, and the rest of it is here. */
     private boolean away(Games.Game g) {
@@ -887,6 +1065,14 @@ public class StartActivity extends Activity {
     @Override
     protected void onActivityResult(int what, int result, Intent data) {
         super.onActivityResult(what, result, data);
+        if (what == ZIP && result == RESULT_OK && data != null) {
+            java.util.List<android.net.Uri> zips = new java.util.ArrayList<>();
+            android.content.ClipData many = data.getClipData();
+            if (many != null) for (int i = 0; i < many.getItemCount(); i++) { if (many.getItemAt(i).getUri() != null) zips.add(many.getItemAt(i).getUri()); }
+            else if (data.getData() != null) zips.add(data.getData());
+            if (!zips.isEmpty()) Mods.add(this, zips, () -> { Ps2Mods.point(Mods.said); if (options && !isFinishing() && !isDestroyed() && !paused) { build(); askZips(); } });
+            return;
+        }
         if (what != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String folder = data.getData().toString();
@@ -1070,14 +1256,28 @@ public class StartActivity extends Activity {
         return v;
     }
 
-    /** Resolution, Textures and Quality (High: 8x anti-aliasing) into the game's GameSetting.ini (both games read it at start).
-     *  Only those lines change. On a first start there is no file: the game would write one in
-     *  Japanese, so it gets one with these lines and the device's language, and fills in the rest. */
+    /** The Graphics page into the game's GameSetting.ini (both games read it at start). Only those lines change; one that is
+     *  missing is added. On a first start there is no file: the game would write one in Japanese, so it gets one with these
+     *  lines and the device's language, and fills in the rest. */
     private void applyGraphics() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        /* The games take the lines below only with VQ_CUSTOM. Any other Quality puts its own values in their place:
+         * VQ_HIGH brings HDAO, 8x MSAA and SMAA 4, about four times the graphics work (docs/ffx-rust-review.md). */
+        java.util.Map<String, String> want = new java.util.LinkedHashMap<>();
+        boolean sharp = prefs.getBoolean(HIGH_TEXTURES, false);
+        want.put("Resolution", prefs.getBoolean(HIGH_RES, false) ? "1920*1080" : "1280*720");
+        want.put("Quality", "VQ_CUSTOM");
+        want.put("Anisotropic", sharp ? "16" : "1");
+        want.put("Shadow", prefs.getBoolean(SHADOWS, false) ? "1" : "0");
+        want.put("TextureQuality", sharp ? "TQ_HIGH" : "TQ_LOW");
+        want.put("MSAA", "0");
+        want.put("ColorCorrection", "On");
+        want.put("PostAA", prefs.getBoolean(HIGH_QUALITY, false) ? "PAA_FXAA" : "PAA_OFF");
+        want.put("UnSharpMask", "Off");
+        want.put("HDAO", prefs.getBoolean(SHADING, false) ? "Low" : "Off");
         File ini = new File(Games.folder(this), "User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster/GameSetting.ini");
         try {
-            List<String> out = new ArrayList<>(), in = List.of("Language=" + language(), "Resolution=", "Quality=", "TextureQuality=");
+            List<String> out = new ArrayList<>(), in = List.of("Language=" + language());
             File dir = ini.getParentFile();
             if (ini.isFile()) in = Files.readAllLines(ini.toPath(), StandardCharsets.UTF_8);
             else if (!dir.isDirectory() && !dir.mkdirs()) return;
@@ -1086,11 +1286,11 @@ public class StartActivity extends Activity {
             for (String l : in) {
                 String name = l.substring(0, Math.max(0, l.indexOf('=')));
                 if (loud.remove(name)) l = name + "=" + prefs.getInt(name, 100);
-                if (l.startsWith("Resolution=")) l = "Resolution=" + (prefs.getBoolean(HIGH_RES, false) ? "1920*1080" : "1280*720");
-                else if (l.startsWith("Quality=")) l = "Quality=" + (prefs.getBoolean(HIGH_QUALITY, false) ? "VQ_HIGH" : "VQ_LOW");
-                else if (l.startsWith("TextureQuality=")) l = "TextureQuality=" + (prefs.getBoolean(HIGH_TEXTURES, false) ? "TQ_HIGH" : "TQ_LOW");
+                String w = want.remove(name);
+                if (w != null) l = name + "=" + w;
                 out.add(l);
             }
+            for (java.util.Map.Entry<String, String> e : want.entrySet()) out.add(e.getKey() + "=" + e.getValue());
             for (String k : loud) out.add(k + "=" + prefs.getInt(k, 100));
             Files.write(ini.toPath(), (String.join("\r\n", out) + "\r\n").getBytes(StandardCharsets.UTF_8));
         } catch (java.io.IOException e) { /* the game keeps its settings */ }

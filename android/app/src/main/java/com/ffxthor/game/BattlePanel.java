@@ -101,6 +101,7 @@ public final class BattlePanel extends Presentation {
     /** Reduced animations: what moves only for show stands still. Bars, numbers and gauges that tell
      *  something move as ever. */
     static boolean calm;
+    static boolean ease;   /* the game has no time to spare (GameActivity.behind): fewer redraws */
     static long still(long now) { return calm ? 0 : now; }
 
     @Override
@@ -223,8 +224,17 @@ public final class BattlePanel extends Presentation {
         private final float[][] flies = new float[36][5];   /* x, y, speed, phase, size */
         float u, pad, gap;                          /* 1% of the short side; padding; gap */
 
-        PanelView(Context c) {
+        /** Made-up play for the Options menu's picture of this panel; null for the real game. */
+        private final LayoutDemo.Play demo;
+        void demoPage(int p) { if (page != p) { page = p; dirty = true; } }
+        void demoAtOnce() { poll(SystemClock.uptimeMillis()); battleSince = 0; }
+
+        PanelView(Context c) { this(c, null); }
+
+        PanelView(Context c, LayoutDemo.Play demo) {
             super(c);
+            this.demo = demo;
+            for (int i = 1; demo != null && i < LayoutDemo.Play.ITEMS.length; i++) itemNames.put(i, LayoutDemo.Play.ITEMS[i]);
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setLetterSpacing(0.02f);
             small.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -234,12 +244,12 @@ public final class BattlePanel extends Presentation {
             windows.setUseCompositingLayer(true, null);
             for (int i = 0; i < rows.length; i++) rows[i] = new RectF();
             android.content.SharedPreferences prefs = c.getSharedPreferences(StartActivity.PREFS, Context.MODE_PRIVATE);
-            revealAll = prefs.getBoolean(StartActivity.REVEAL_ENEMIES, true);
-            spotlight = prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 1;
+            revealAll = demo != null || prefs.getBoolean(StartActivity.REVEAL_ENEMIES, true);
+            spotlight = demo != null ? demo.spot : prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 1;
             followAim = prefs.getBoolean(StartActivity.FOLLOW_AIM, true);
-            showChests = prefs.getBoolean(StartActivity.CHESTS, true);
+            showChests = demo == null && prefs.getBoolean(StartActivity.CHESTS, true);
             for (int i = 0; i < 5; i++) pageOn[i] = i == 0 || prefs.getBoolean(StartActivity.PAGES_X[i], true);
-            page = Math.max(0, Math.min(4, prefs.getInt(StartActivity.FIRST_PAGE, 0)));
+            page = Math.max(0, Math.min(4, prefs.getInt(StartActivity.FIRST_PAGE, 4)));
             if (!pageOn[page]) page = 0;
         }
 
@@ -293,7 +303,7 @@ public final class BattlePanel extends Presentation {
         int doing(int i) { return i >= 0 && i < 11 && gauges[i] >= 0 ? gauges[i] / 100000 : 0; }
 
         private void poll(long now) {
-            if (battle) {
+            if (battle && demo == null) {
                 /* a hit, a heal, a turn: read the fight on the next frame, not when 120 ms are over
                  * (the next, not this one: the game may still be writing the rest of it) */
                 boolean read = changed;
@@ -307,7 +317,7 @@ public final class BattlePanel extends Presentation {
             if (now - lastPoll < 120) return;
             lastPoll = now;
             String s;
-            try { s = nativeSnapshot(); } catch (UnsatisfiedLinkError e) { return; }
+            try { s = demo != null ? demo.snap(now) : nativeSnapshot(); } catch (UnsatisfiedLinkError e) { return; }
             if (s == null) return;
             if (!s.equals(lastSnap)) { lastSnap = s; dirty = true; }
             try {
@@ -628,7 +638,7 @@ public final class BattlePanel extends Presentation {
             if (!earned.isEmpty()) earnedBanner(c, w, h, now);
             /* 30 redraws a second in battle, 20 outside: enough for its animations, and the panel no
                longer redraws at the display's 60-120 Hz beside the game (CPU, GPU, heat) */
-            long frame = battle || page == 4 && two == null && !grid && !items ? 33 : 50, spent = SystemClock.uptimeMillis() - now;
+            long frame = ease ? 125 : battle || page == 4 && two == null && !grid && !items ? 33 : 50, spent = SystemClock.uptimeMillis() - now;
             postInvalidateDelayed(Math.max(1, frame - spent));
         }
 
@@ -1446,7 +1456,7 @@ public final class BattlePanel extends Presentation {
 
         private void mapDraw(Canvas c, long now) {
             String name;
-            try { name = nativeMap(live, fog); } catch (UnsatisfiedLinkError e) { return; }
+            try { name = demo != null ? demo.map(live, now) : nativeMap(live, fog); } catch (UnsatisfiedLinkError e) { return; }
             float gx = glass.centerX(), gy = glass.centerY(), top = pad + pad + 2.6f * u;
             smallText(c, name.isEmpty() ? "Map" : name, glass.left, top, 3.6f * u, TEXT);
             fill.setColor(GLASS);
@@ -1461,7 +1471,7 @@ public final class BattlePanel extends Presentation {
             if (paths == null) return;
             text.setTextAlign(Paint.Align.LEFT);
             small.setTextAlign(Paint.Align.RIGHT);
-            smallText(c, mapWhole ? "Touch for close up" : "Touch for the whole area", glass.right, top, 2.9f * u, SOFT);
+            smallText(c, demo != null ? "" : mapWhole ? "Touch for close up" : "Touch for the whole area", glass.right, top, 2.9f * u, SOFT);
             small.setTextAlign(Paint.Align.LEFT);
 
             int n = (int) live[4], me = -1;
@@ -1755,7 +1765,7 @@ public final class BattlePanel extends Presentation {
         private void mapPaths(int serial) {
             pathsOf = serial;
             paths = null;
-            float[] t = nativeMapMesh();
+            float[] t = demo != null ? LayoutDemo.Play.mesh() : nativeMapMesh();
             if (t.length < 6) return;
             areaX0 = areaZ0 = 1e9f;
             areaX1 = areaZ1 = -1e9f;

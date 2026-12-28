@@ -240,6 +240,89 @@ static struct {
 int ffx_stat_passes, ffx_stat_split, ffx_stat_split_by[8];   /* FFX_STATS: passes begun, and how many only because something ended the one before (by ffx_split_why) */
 int ffx_split_why;
 static int g_pass_why;
+/* Measuring switches, all off unless set (docs/ffx-rust-review.md):
+ * FFX_GPU_PASSES=1      every 10 s, one frame's passes: size, draws and GPU time of each
+ * FFX_PASS_BARRIER=1    a pass waits for the drawing before it only where it reads it, not for everything
+ * FFX_CLEAR_LOAD=1      a clear becomes part of the pass that follows it on the same target */
+#define PQ_SLOTS 4
+#define PQ_MAX 160
+static int g_pq_on = -1, g_soft_barrier, g_clear_load;
+static struct { VkQueryPool q; uint64_t frame; uint32_t n; struct { uint32_t w, h, draws, nrt, fmt, dep; } p[PQ_MAX]; } g_pq[PQ_SLOTS];
+static uint32_t g_pq_slot;
+static void pass_switches(void) {
+    const char *e = getenv("FFX_GPU_PASSES"); g_pq_on = e && *e == '1';
+    e = getenv("FFX_PASS_BARRIER"); g_soft_barrier = e && *e == '1';
+    e = getenv("FFX_CLEAR_LOAD"); g_clear_load = e && *e == '1';
+}
+static void pq_begin(VkCommandBuffer cmd, uint32_t w, uint32_t h, uint32_t nrt, uint32_t fmt, uint32_t dep) {
+    uint64_t f = ffx_vk_frame_id();
+    uint32_t s = (uint32_t)(f % PQ_SLOTS);
+    if (g_pq[s].frame != f || !g_pq[s].q) {
+        static uint64_t shown;
+        if (!g_pq[s].q) {
+            VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * PQ_MAX };
+            if (vkCreateQueryPool(g_vk.dev, &qi, NULL, &g_pq[s].q) != VK_SUCCESS) { g_pq_on = 0; return; }
+        } else if (g_pq[s].n && f - shown >= 300) {
+            static uint64_t t[2 * PQ_MAX];
+            uint32_t n = g_pq[s].n;
+            if (vkGetQueryPoolResults(g_vk.dev, g_pq[s].q, 0, 2 * n, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+                double ns = g_vk.props.limits.timestampPeriod, sum = 0;
+                shown = f;
+                for (uint32_t i = 0; i < n; i++) sum += (double)(t[2 * i + 1] - t[2 * i]) * ns / 1e6;
+                fprintf(stderr, "[passes] %u passes, %.2f ms in passes, %.2f ms from first to last\n", n, sum, (double)(t[2 * n - 1] - t[0]) * ns / 1e6);
+                for (uint32_t i = 0; i < n; i++)
+                    fprintf(stderr, "[passes] %2u: %4ux%-4u rt %u fmt %u%s draws %3u  %.3f ms, gap before %.3f\n", i, g_pq[s].p[i].w, g_pq[s].p[i].h, g_pq[s].p[i].nrt, g_pq[s].p[i].fmt,
+                            g_pq[s].p[i].dep ? " depth" : "", g_pq[s].p[i].draws, (double)(t[2 * i + 1] - t[2 * i]) * ns / 1e6, i ? (double)((int64_t)(t[2 * i] - t[2 * i - 1])) * ns / 1e6 : 0.0);
+            }
+        }
+        vkCmdResetQueryPool(cmd, g_pq[s].q, 0, 2 * PQ_MAX);
+        g_pq[s].frame = f, g_pq[s].n = 0;
+    }
+    g_pq_slot = s;
+    uint32_t i = g_pq[s].n;
+    if (i >= PQ_MAX) return;
+    g_pq[s].p[i].w = w, g_pq[s].p[i].h = h, g_pq[s].p[i].nrt = nrt, g_pq[s].p[i].fmt = fmt, g_pq[s].p[i].dep = dep, g_pq[s].p[i].draws = 0;
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_pq[s].q, 2 * i);
+}
+static void pq_end(VkCommandBuffer cmd) {
+    uint32_t s = g_pq_slot, i = g_pq[s].n;
+    if (!g_pq[s].q || i >= PQ_MAX) return;
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_pq[s].q, 2 * i + 1);
+    g_pq[s].n = i + 1;
+}
+/* clears waiting for the pass that follows (FFX_CLEAR_LOAD); every other command first carries them out */
+static struct { ffx_view *v; VkClearValue val; VkImageAspectFlags a; uint32_t serial; VkImage img; VkImageSubresourceRange r; } g_pend[8];
+static int g_npend, g_keep_pend;
+static void pend_flush(VkCommandBuffer cmd) {
+    if (!g_npend) return;
+    ffx_vk_barrier(cmd);
+    for (int i = 0; i < g_npend; i++) {
+        if (g_pend[i].a & VK_IMAGE_ASPECT_COLOR_BIT) vkCmdClearColorImage(cmd, g_pend[i].img, VK_IMAGE_LAYOUT_GENERAL, &g_pend[i].val.color, 1, &g_pend[i].r);
+        else vkCmdClearDepthStencilImage(cmd, g_pend[i].img, VK_IMAGE_LAYOUT_GENERAL, &g_pend[i].val.depthStencil, 1, &g_pend[i].r);
+    }
+    g_npend = 0;
+}
+int ffx_draw_defer_clear(ffx_view *v, const VkClearValue *val, VkImageAspectFlags a, const VkImageSubresourceRange *r) {
+    if (g_pq_on < 0) pass_switches();
+    if (!g_clear_load || !ffx_vk_end_pass_hook) return 0;
+    g_keep_pend = 1;
+    VkCommandBuffer cmd = ffx_vk_cmd();
+    g_keep_pend = 0;
+    for (int i = 0; i < g_npend; i++) if (g_pend[i].serial == v->obj.serial && g_pend[i].a == a) { g_pend[i].val = *val; return 1; }
+    if (g_npend == 8) pend_flush(cmd);
+    g_pend[g_npend].v = v, g_pend[g_npend].val = *val, g_pend[g_npend].a = a, g_pend[g_npend].serial = v->obj.serial;
+    g_pend[g_npend].img = v->tex->img, g_pend[g_npend].r = *r, g_npend++;
+    return 1;
+}
+/* the pending clear of this view, taken: 1 and its value */
+static int pend_take(uint32_t serial, VkImageAspectFlags all, VkClearValue *val) {
+    for (int i = 0; i < g_npend; i++) if (g_pend[i].serial == serial && g_pend[i].a == all) {
+        *val = g_pend[i].val;
+        g_pend[i] = g_pend[--g_npend];
+        return 1;
+    }
+    return 0;
+}
 static void end_pass(void) {
     int why = ffx_split_why ? ffx_split_why : 5;          /* -1: not early (the frame's end, new targets) */
     ffx_split_why = 0;
@@ -247,6 +330,11 @@ static void end_pass(void) {
     g_pass.active = 0;
     g_pass_why = why < 0 ? 0 : why;
     vkCmdEndRendering(ffx_vk_cmd_draw());
+    if (g_pq_on > 0) pq_end(ffx_vk_cmd_draw());
+}
+static void pass_hook(void) {
+    end_pass();
+    if (g_npend && !g_keep_pend) pend_flush(ffx_vk_cmd_draw());
 }
 static VkExtent2D view_extent(const ffx_view *v) {
     uint32_t w = v->tex->w >> v->mip, h = v->tex->h >> v->mip;
@@ -259,8 +347,17 @@ static int begin_pass(ffx_context *c) {
     if (g_pass.active && g_pass.n == n && g_pass.dsv == dsv && !memcmp(g_pass.rtv, rtv, sizeof rtv)) return 1;
     if (g_pass.active) ffx_split_why = -1;               /* new targets: a pass of its own anyway */
     else if (g_pass_why && (g_pass.n != n || g_pass.dsv != dsv || memcmp(g_pass.rtv, rtv, sizeof rtv))) g_pass_why = 0;
+    if (g_pq_on < 0) pass_switches();
+    g_keep_pend = 1;
     VkCommandBuffer cmd = ffx_vk_cmd();                  /* ends the pass before */
-    ffx_vk_barrier(cmd);
+    g_keep_pend = 0;
+    if (g_soft_barrier) {
+        VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                               .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 1, &mb, 0, NULL, 0, NULL);
+    } else ffx_vk_barrier(cmd);
     VkRenderingAttachmentInfo col[8], dep = { 0 }, sten = { 0 };
     VkExtent2D ext = { 16384, 16384 };
     for (uint32_t i = 0; i < n; i++) {
@@ -288,6 +385,22 @@ static int begin_pass(ffx_context *c) {
         static int once; if (!once++) fprintf(stderr, "[msaa] MISMATCH: color %u samples, depth %u samples (%ux%u)\n",
             c->rtv[0]->tex->desc[5], c->dsv->tex->desc[5], c->dsv->tex->w, c->dsv->tex->h); }
     ri.renderArea.extent = ext;
+    if (g_npend) {
+        int whole = 1;
+        for (uint32_t i = 0; i < n; i++) if (c->rtv[i]) { VkExtent2D e = view_extent(c->rtv[i]); if (e.width != ext.width || e.height != ext.height) whole = 0; }
+        if (c->dsv) { VkExtent2D e = view_extent(c->dsv); if (e.width != ext.width || e.height != ext.height) whole = 0; }
+        for (uint32_t i = 0; whole && i < n; i++)
+            if (c->rtv[i] && c->rtv[i]->nlayers == 1 && pend_take(rtv[i], VK_IMAGE_ASPECT_COLOR_BIT, &col[i].clearValue)) col[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        if (whole && c->dsv && c->dsv->nlayers == 1) {
+            VkImageAspectFlags all = VK_IMAGE_ASPECT_DEPTH_BIT | (c->dsv->tex->aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
+            if (pend_take(dsv, all, &dep.clearValue)) {
+                dep.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+                sten.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, sten.clearValue = dep.clearValue;
+            }
+        }
+        pend_flush(cmd);                                 /* the others: as ever */
+    }
+    if (g_pq_on > 0) pq_begin(cmd, ext.width, ext.height, n, n && c->rtv[0] ? (uint32_t)c->rtv[0]->vkfmt : 0, c->dsv != NULL);
     vkCmdBeginRendering(cmd, &ri);
     ffx_stat_passes++;
     if (g_pass_why) ffx_stat_split++, ffx_stat_split_by[g_pass_why]++;
@@ -319,7 +432,8 @@ extern const char *ffx_game_exe(void);
 static int g_pcache_dirty;
 static uint64_t g_pcache_last_new;
 static volatile int g_pcache_writing;
-static void pcache_path(char *p, size_t n, const char *suffix) { snprintf(p, n, "vk_pipelines_%s.bin%s", ffx_game_exe(), suffix); }
+extern int ffx_vk_own_driver;                                /* another driver keeps a file of its own */
+static void pcache_path(char *p, size_t n, const char *suffix) { snprintf(p, n, "vk_pipelines_%s%s.bin%s", ffx_game_exe(), ffx_vk_own_driver ? "_own" : "", suffix); }
 static VkPipelineCache pcache_create(void) {
     char path[128];
     pcache_path(path, sizeof path, "");
@@ -762,7 +876,7 @@ static void trace_draw(ffx_context *c, int kind, uint32_t count, uint32_t instan
 void ffx_draw(ffx_context *c, int kind, uint32_t count, uint32_t instances, uint32_t first, int32_t base, uint32_t first_inst) {
     ffx_stat_draws++;
     if (g_log_draws < 0) { const char *e = getenv("FFX_DRAW_LOG"); g_log_draws = e && *e == '1'; }
-    if (!ffx_vk_end_pass_hook) ffx_vk_end_pass_hook = end_pass;
+    if (!ffx_vk_end_pass_hook) ffx_vk_end_pass_hook = pass_hook;
     ffx_shader *vs = c->sh[SH_VS], *ps = c->sh[SH_PS];
     if (!count || !instances || !vs) return;
     if (g_trace_frame) trace_draw(c, kind, count, instances);
@@ -951,6 +1065,7 @@ void ffx_draw(ffx_context *c, int kind, uint32_t count, uint32_t instances, uint
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdSetBlendConstants(cmd, c->blend_factor);
     vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, c->stencil_ref);
+    if (g_pq_on > 0 && g_pq[g_pq_slot].n < PQ_MAX) g_pq[g_pq_slot].p[g_pq[g_pq_slot].n].draws++;
     if (indexed) vkCmdDrawIndexed(cmd, count, instances, first, base, first_inst);
     else vkCmdDraw(cmd, count, instances, first, first_inst);
 }

@@ -60,6 +60,15 @@ FFX on the Thor, `FFX_EXTRA=2`: the game steps 30 times a second as always, and 
 - The airship held for 12 minutes but ended with almost no room left. Anything heavier, or the work of the in-between movement itself, would drop frames there.
 - Not measured: temperature (the logging in the long run failed), heavy spells, summons, FFX-2, GOG files.
 
+## Effects ran double, 27 December 2026
+
+- Read in the converted main loop (0x820AE0): with 0 steps it still runs one pass of every effect call, and each call moves as well as draws. Effects therefore run at double speed on the extra frames. That is why Thunder (magic_0078) crashed twice, reading 0xCDCDCDCD: with the effects held it no longer does.
+- `runtime/host/ffx_effects.c` (test app 51): effects run on game steps only; an extra frame hands the renderer what they drew last. Adapted from ffx-rust's fps-unlock mod (MIT). Nine new hooks in `tools/lift.py`, so FFX is built again on the device.
+- Tested on the Thor, Kilika, 1080p: 13 Thunders in two fresh starts, no crash (before: crashed at the first, twice). In the filmed casts each step shows as two equally bright pictures, so no flicker. The flash peaks about 4 steps after the hit and fades over about 10, as at 30 fps (one cast each). Blizzard and enemy attacks fine. 30 fps run: Thunder once, no crash.
+- In battle, 16 of 82 5-second samples showed fewer than 59 pictures a second, the lowest 54.18. Loading a spell is in some of them; the cause of each was not separated. Where frames are missed the game runs that much slower.
+- Not tested: Fire, Water, summons, bosses, long play, GOG files.
+- Still double on extra frames, not touched: pad reading, camera tweens, cloth, fades, the characters' middle pass.
+
 ## Suggested order
 
 1. Measure only (FFX, test app, off by default): run exec 0 on every second pass with no blending; read what the extra frame costs and what runs double.

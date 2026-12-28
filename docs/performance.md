@@ -209,3 +209,21 @@ that started at 41 C and an unknown fan setting, so the difference is not all th
 
 The same morning, 8 minutes into active play with 2x Turbo really running (two game steps a frame): hottest
 core 60 to 76 C over 30 s, board 53.5 to 54.0 C, battery 26 C. Longer active play is still to be measured.
+
+## A tester's report, 27 December 2026 (not reproduced here yet)
+
+A Thor Pro, FFX; the app version was not said. Their words in short, not our measurements:
+
+- 1080p with the highest settings: 30 fps in the opening, about 25 when Kimahri appears and while Tidus climbs the hill, and the same as the first
+  battle starts. The breaking glass drops frames for a moment. 720p cures the hill only.
+- It gets better each time the opening plays again. Pictures (pipelines) made for the first time and then kept would explain that; not checked.
+- **With our bottom screen shown it falls to about 18 fps; with the Thor's own utility there instead it holds 30.** To look at first.
+- The CPU reads 1.84 GHz throughout. Forcing CPU and GPU to full speed cures all of it, so there is too little room at the normal clocks. We don't ask
+  players to force clocks.
+- They suspect the graphics driver. The app uses the system's. Nothing here points to the driver so far.
+- Overdrives, summons and magic show properly without slowdown. The game came up in Italian, with their save.
+
+Likely cause, found the same day: at the highest settings the game also runs heavy shading (HDAO) and 8x MSAA, and the GPU has little room left
+(22.8 ms a frame in Kilika, against 6.7 with a lighter 1080p mix). Not shown on their device. Figures: ffx-rust-review.md.
+
+To do: the same scenes at 1080p and the highest settings, with and without the bottom screen, at normal clocks, more than one time through.

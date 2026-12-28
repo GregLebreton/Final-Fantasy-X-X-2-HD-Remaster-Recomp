@@ -56,6 +56,7 @@ static int clock_active(void) { return g_turbo && !in_movie() && (g_battle || !i
 /* ffx_extra.c: the 60 fps measuring test, off unless FFX_EXTRA is set */
 void ffx_extra_pre(int calm);
 void ffx_extra_post(void);
+void ffx_face_step(void);     /* ffx_face.c: faces of modded characters */
 
 /* f(float dt), cdecl: the argument is the caller's slot, scaled in place */
 static int g_trace;   /* FFX_TURBO_TRACE=1: the hooks' calls, now and then */
@@ -73,6 +74,7 @@ static void h_time(void (*lifted)(void)) {
         dt *= fast ? (g_speed > FF_SPEED ? g_speed : FF_SPEED) : g_speed;
         memcpy(hle_ptr(g_esp + 4), &dt, 4);
     }
+    ffx_face_step();
     ffx_extra_pre(!fast && !g_turbo && !in_movie());
     lifted();
     ffx_extra_post();

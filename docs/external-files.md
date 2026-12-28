@@ -109,3 +109,8 @@ once.
 4. A test version for people with hardware: an exFAT SD card, a USB drive, and pulling each out while copying, building and
    playing. a tester on Reddit asked for this and may want to test.
 5. Until those reports are in, the app and the README call SD cards and USB drives **untested**.
+
+## Reports from players
+
+- 27 December 2026, Reddit: FFX's opening ran fine on an AYN Odin 3 with one screen, "Saving to SD card also working fine". The app version is
+  not known, nor whether the game's files or only the saves were on the card. First report of a device other than the Thor.

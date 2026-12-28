@@ -40,15 +40,26 @@ final class Games {
         for (String s : new String[] { "FINAL FANTASY X", "FINAL FANTASY X-2" })
             new File(user, "Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster/" + s).mkdirs();
         open(user, 0);
+        File mods = new File(folder(c), "data/mods");          /* ffx_mods.c; the mods in it stay as they are */
+        mods.mkdirs();
+        openOne(mods.getParentFile());
+        openOne(mods);
+        File each = new File(folder(c), Mods.FOLDER);          /* a folder for each mod (Mods.java) */
+        each.mkdirs();
+        openOne(each);
     }
 
-    private static void open(File f, int depth) {
+    private static void openOne(File f) {
         boolean dir = f.isDirectory();
         try {
             int now = android.system.Os.stat(f.getPath()).st_mode, want = now | (dir ? 0070 : 0060);   /* rwx, rw for the storage's group */
             if (want != now) android.system.Os.chmod(f.getPath(), want & 07777);
         } catch (android.system.ErrnoException e) { /* copied in by another app: it is that one's, and open already */ }
-        File[] in = dir && depth < 8 ? f.listFiles() : null;
+    }
+
+    private static void open(File f, int depth) {
+        openOne(f);
+        File[] in = f.isDirectory() && depth < 8 ? f.listFiles() : null;
         if (in != null) for (File x : in) open(x, depth + 1);
     }
 

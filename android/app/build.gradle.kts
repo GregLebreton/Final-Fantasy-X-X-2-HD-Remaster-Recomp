@@ -36,8 +36,8 @@ android {
         buildConfigField("boolean", "FOLDER_TEST", folderTest.toString())
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.1.2"
+        versionCode = 8
+        versionName = "0.2.0"
         // Updater.java: the list of releases, and where their APKs must come from. To test an update, a
         // build can be given another list (updateFeed, updateFiles) and an older version (appCode, appVersion).
         val repo = "RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp"
@@ -46,6 +46,9 @@ android {
         buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
         buildConfigField("String", "UPDATE_FILES", "\"$files\"")
         manifestPlaceholders["cleartext"] = feed.startsWith("http://127.0.0.1").toString()
+        manifestPlaceholders["profileable"] = folderTest.toString()
+        // To test a first start beside an installed app: another package name.
+        (findProperty("appId") as String?)?.let { applicationId = it; resValue("string", "app_name", "FFX/X-2 FIRST START TEST") }
         (findProperty("appCode") as String?)?.let { versionCode = it.toInt() }
         (findProperty("appVersion") as String?)?.let { versionName = it }
         ndk { abiFilters += listOf("arm64-v8a") }

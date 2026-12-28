@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <SDL2/SDL.h>
 #include "vk.h"
 #include <SDL2/SDL_vulkan.h>
@@ -14,6 +15,61 @@ FFX_VK_DEVICE_FUNCS(X)
 #undef X
 static PFN_vkGetInstanceProcAddr p_gipa;
 ffx_vk_t g_vk;
+
+/* A test: another Vulkan driver for the game's own drawing. FFX_DRIVER names a driver file in the
+ * game folder (Turnip); it is copied beside the game's library, since Android runs no code from
+ * shared storage, and opened by libffxdriver.so (libadrenotools), which only test builds carry.
+ * Off unless asked for; if anything is missing the system's driver is used. */
+int ffx_vk_own_driver;
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <android/native_window.h>
+#include <vulkan/vulkan_android.h>
+static PFN_vkGetInstanceProcAddr own_driver(void) {
+    const char *file = getenv("FFX_DRIVER");
+    if (!file || !*file) return NULL;
+    Dl_info me;
+    if (!dladdr((void *)&own_driver, &me) || !me.dli_fname || !strrchr(me.dli_fname, '/')) return NULL;
+    char dir[512], to[600], buf[65536];
+    snprintf(dir, sizeof dir, "%.*s/driver/", (int)(strrchr(me.dli_fname, '/') - me.dli_fname), me.dli_fname);
+    mkdir(dir, 0700);
+    snprintf(to, sizeof to, "%svulkan.own.so", dir);
+    FILE *in = fopen(file, "rb");
+    unlink(to);
+    FILE *out = in ? fopen(to, "wb") : NULL;
+    int ok = in && out;
+    for (size_t n; ok && (n = fread(buf, 1, sizeof buf, in)) > 0;) ok = fwrite(buf, 1, n, out) == n;
+    if (out && fclose(out)) ok = 0;
+    if (in) fclose(in);
+    if (!ok) { fprintf(stderr, "[driver] %s: could not be copied\n", file); return NULL; }
+    void *lib = dlopen("libffxdriver.so", RTLD_NOW);
+    void *(*open_it)(const char *, const char *) = lib ? (void *(*)(const char *, const char *))dlsym(lib, "ffx_driver_open") : NULL;
+    if (!open_it) { fprintf(stderr, "[driver] no loader: %s\n", dlerror()); return NULL; }
+    void *vk = open_it(dir, "vulkan.own.so");
+    PFN_vkGetInstanceProcAddr g = vk ? (PFN_vkGetInstanceProcAddr)dlsym(vk, "vkGetInstanceProcAddr") : NULL;
+    if (!g) { const char *e = dlerror(); fprintf(stderr, "[driver] not opened: %s\n", e ? e : "-"); return NULL; }
+    fprintf(stderr, "[driver] %s opened\n", file);
+    ffx_vk_own_driver = 1;
+    return g;
+}
+#else
+static PFN_vkGetInstanceProcAddr own_driver(void) { return NULL; }
+#endif
+
+static void *native_window(void);
+/* SDL makes the surface with the system's loader; with our own driver it has to be that one's */
+static int make_surface(SDL_Window *win) {
+#if defined(__ANDROID__)
+    if (ffx_vk_own_driver) {
+        PFN_vkCreateAndroidSurfaceKHR mk = (PFN_vkCreateAndroidSurfaceKHR)p_gipa(g_vk.inst, "vkCreateAndroidSurfaceKHR");
+        VkAndroidSurfaceCreateInfoKHR ci = { .sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, .window = (struct ANativeWindow *)native_window() };
+        return mk && ci.window && mk(g_vk.inst, &ci, NULL, &g_vk.surf) == VK_SUCCESS;
+    }
+#endif
+    return SDL_Vulkan_CreateSurface(win, g_vk.inst, &g_vk.surf) == SDL_TRUE;
+}
 
 #define FRAMES 2
 #define MAX_DEFER 8192
@@ -82,7 +138,7 @@ static int surface_ready(void) {
     if (g_vk.sc) { vkDestroySwapchainKHR(g_vk.dev, g_vk.sc, NULL); g_vk.sc = VK_NULL_HANDLE; }
     if (g_vk.surf) { vkDestroySurfaceKHR(g_vk.inst, g_vk.surf, NULL); g_vk.surf = VK_NULL_HANDLE; }
     g_surf_native = NULL;
-    if (!SDL_Vulkan_CreateSurface(hle_screen_sdl_window(), g_vk.inst, &g_vk.surf)) {
+    if (!make_surface(hle_screen_sdl_window())) {
         fprintf(stderr, "[vk] new surface: %s\n", SDL_GetError());
         g_vk.surf = VK_NULL_HANDLE;
         return 0;
@@ -189,7 +245,8 @@ int ffx_vk_init(void) {
     if (g_vk.ready) return 0;
     SDL_Window *win = hle_screen_sdl_window();
     if (!win) { fprintf(stderr, "[vk] no window (headless)\n"); return -1; }
-    p_gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
+    p_gipa = own_driver();
+    if (!p_gipa) p_gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
     if (!p_gipa) { fprintf(stderr, "[vk] no Vulkan: %s\n", SDL_GetError()); return -1; }
     PFN_vkCreateInstance create = (PFN_vkCreateInstance)p_gipa(NULL, "vkCreateInstance");
 
@@ -209,7 +266,7 @@ int ffx_vk_init(void) {
 #define X(f) f = (PFN_##f)p_gipa(g_vk.inst, #f);
     FFX_VK_INSTANCE_FUNCS(X)
 #undef X
-    if (!SDL_Vulkan_CreateSurface(win, g_vk.inst, &g_vk.surf)) { fprintf(stderr, "[vk] surface: %s\n", SDL_GetError()); return -1; }
+    if (!make_surface(win)) { fprintf(stderr, "[vk] surface: %s\n", SDL_GetError()); return -1; }
     g_surf_native = native_window();
 
     /* the GPU: FFX_VK_GPU=n picks one; otherwise the first discrete one that can show in the window */
@@ -308,6 +365,7 @@ int ffx_vk_init(void) {
     }
     if (make_swapchain() < 0) return -1;
     g_vk.ready = 1;
+    if (ffx_vk_own_driver) fprintf(stderr, "[driver] in use: %s\n", strncmp(g_vk.props.deviceName, "Adreno", 6) ? "the added one" : "the system's (the added one did not load; see logcat hook_impl)");
     fprintf(stderr, "[vk] %s, Vulkan %u.%u, BC textures %s\n", g_vk.props.deviceName,
             VK_API_VERSION_MAJOR(g_vk.props.apiVersion), VK_API_VERSION_MINOR(g_vk.props.apiVersion),
             g_vk.bc ? "sampled as they are" : "decoded on upload");
@@ -437,6 +495,7 @@ void ffx_vk_defer_buffer(VkBuffer b, const ffx_mem *mem) { defer(3, (uint64_t)(u
 
 static VkCommandBuffer frame_cmd(void);
 static uint64_t st_fence_ns, st_acq_ns;
+static uint64_t st_end_ns, st_submit_ns, st_present_ns;
 /* nanoseconds: whole seconds and the remainder apart, since the counter times 1e9 passes 2^64
  * after some 18 seconds of uptime at a 1 GHz counter (it did: a bogus interval every wrap) */
 static uint64_t now_ns(void) {
@@ -550,13 +609,17 @@ void ffx_vk_barrier(VkCommandBuffer cmd) {
 static void submit(VkSemaphore wait, VkSemaphore signal) {
     VkCommandBuffer cmd = ffx_vk_cmd();
     if (g_ts_on) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_fr[g_cur].ts, 1), g_fr[g_cur].ts_pending = 1;
+    uint64_t te = now_ns();
     vkEndCommandBuffer(cmd);
+    st_end_ns += now_ns() - te;
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd,
                         .waitSemaphoreCount = wait ? 1u : 0u, .pWaitSemaphores = &wait, .pWaitDstStageMask = &stage,
                         .signalSemaphoreCount = signal ? 1u : 0u, .pSignalSemaphores = &signal };
     vkResetFences(g_vk.dev, 1, &g_fr[g_cur].fence);
+    uint64_t t0 = now_ns();
     VkResult r = vkQueueSubmit(g_vk.queue, 1, &si, g_fr[g_cur].fence);
+    st_submit_ns += now_ns() - t0;
     if (r != VK_SUCCESS) hle_fatal("[vk] vkQueueSubmit: %d (device lost?)", (int)r);
     g_fr[g_cur].begun = 0;
 }
@@ -666,6 +729,15 @@ static void stats(void) {
             (unsigned long long)(ffx_stat_big[0] / frames / 1024), (unsigned long long)(ffx_stat_big[1] / frames / 1024),
             (unsigned long long)(ffx_stat_big[2] / frames / 1024), (unsigned long long)(ffx_stat_big[3] / frames / 1024));
     ffx_stat_copied = ffx_stat_copies = 0, ffx_stat_big[0] = ffx_stat_big[1] = ffx_stat_big[2] = ffx_stat_big[3] = 0;
+    /* the drawing thread's own processor time, and its waits inside the driver: all of it with the machine held */
+    static uint64_t cpu0;
+    struct timespec ct;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ct);
+    uint64_t cpu = (uint64_t)ct.tv_sec * 1000000000ull + (uint64_t)ct.tv_nsec;
+    fprintf(stderr, "[wait] per frame: end %.2f, submit %.2f, present %.2f ms; drawing thread %.2f ms of processor\n",
+            st_end_ns / 1e6 / (double)frames, st_submit_ns / 1e6 / (double)frames, st_present_ns / 1e6 / (double)frames,
+            cpu0 ? (double)(cpu - cpu0) / 1e6 / (double)frames : 0.0);
+    cpu0 = cpu, st_end_ns = st_submit_ns = st_present_ns = 0;
     last = t, frames = 0, ffx_stat_draws = 0, st_fence_ns = st_acq_ns = 0;
 }
 /* frames shown per second, over the last half second or more: the FPS readout (GameActivity.java,
@@ -742,7 +814,9 @@ void ffx_vk_present(VkImage src, uint32_t w, uint32_t h) {
     submit(g_fr[g_cur].acquire, g_done[idx]);
     VkPresentInfoKHR pi = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_done[idx],
                             .swapchainCount = 1, .pSwapchains = &g_vk.sc, .pImageIndices = &idx };
+    uint64_t tp = now_ns();
     r = vkQueuePresentKHR(g_vk.queue, &pi);
+    st_present_ns += now_ns() - tp;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || (r == VK_SUBOPTIMAL_KHR && surface_changed())) g_sc_stale = 1;
     if (r == VK_ERROR_SURFACE_LOST_KHR) g_surf_native = NULL;
     hle_screen_gl_picture((int)w, (int)h, x, y, (int)dw, (int)dh);

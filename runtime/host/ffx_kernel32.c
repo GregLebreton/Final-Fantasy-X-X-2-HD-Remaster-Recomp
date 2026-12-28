@@ -105,12 +105,14 @@ static void k_GlobalMemoryStatusEx(void) {                     /* MEMORYSTATUSEX
     RET(1, 1);
 }
 
+void ffx_SetFilePointer(void);                                 /* ffx_files.c: the archive with its mods */
+void ffx_GetFileSize(void);
 static void k_SetFilePointerEx(void) {                         /* (h, dist lo, dist hi, &new, method) */
     uint32_t mark = hle_scratch_mark(), hi = hle_scratch(4);
     MEM32(hi) = A32(2);
     uint32_t pnew = A32(3);
     uint32_t a[4] = { A32(0), A32(1), hi, A32(4) };
-    uint32_t lo = ffx_call_shim(fn("SetFilePointer"), 4, a);
+    uint32_t lo = ffx_call_shim(ffx_SetFilePointer, 4, a);
     int ok = lo != 0xFFFFFFFFu || hle_get_last_error() == 0;
     if (ok && pnew) MEM32(pnew) = lo, MEM32(pnew + 4) = MEM32(hi);
     hle_scratch_release(mark);
@@ -120,7 +122,7 @@ static void k_GetFileSizeEx(void) {                            /* (h, &size) */
     uint32_t mark = hle_scratch_mark(), hi = hle_scratch(4);
     uint32_t out = A32(1);
     uint32_t a[2] = { A32(0), hi };
-    uint32_t lo = ffx_call_shim(fn("GetFileSize"), 2, a);
+    uint32_t lo = ffx_call_shim(ffx_GetFileSize, 2, a);
     int ok = lo != 0xFFFFFFFFu || hle_get_last_error() == 0;
     if (ok && out) MEM32(out) = lo, MEM32(out + 4) = MEM32(hi);
     hle_scratch_release(mark);

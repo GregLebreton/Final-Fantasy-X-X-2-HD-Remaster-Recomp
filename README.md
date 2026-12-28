@@ -10,6 +10,8 @@ screen shows your party, enemies, Sphere Grid, Garment Grids and more, read live
 <img src="docs/images/ffx2-battle.jpg" width="49%" alt="A battle in FFX-2; the bottom screen shows ATB gauges and the enemies">
 <img src="docs/images/ffx-sphere-grid.jpg" width="49%" alt="FFX's Sphere Grid; the bottom screen explains the chosen node">
 <img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="FFX-2's Calm Lands; the bottom screen shows a Garment Grid">
+<img src="docs/images/ffx-layouts.jpg" width="49%" alt="The options for FFX's layouts; the bottom screen previews Clean top">
+<img src="docs/images/ps2-characters.jpg" width="49%" alt="The PS2 characters page, with a card for each of vyacharin's mods">
 </p>
 
 *Screenshots from the AYN Thor: the top screen above, the bottom screen below it, enlarged to the same width.*
@@ -19,7 +21,7 @@ makes the game on your device, from your own files.
 
 This page is the home of the project: test versions now, the full release later.
 
-**v0.1.2 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
+**v0.2.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
 
 ## Install
 
@@ -37,16 +39,13 @@ This page is the home of the project: test versions now, the full release later.
 
 The full steps, controls and space needed are in [docs/testing.md](docs/testing.md).
 
-**Coming from v0.1.0?** Install the new APK over it, plug the device in, and press each game: it is built again
-this once, about 4 to 8 minutes. Your saves stay, and you don't have to copy your files again. From v0.1.2 on, the app can
-look for new versions itself (Options > System).
+**Updating?** v0.1.2 can update itself (Options > System); on v0.1.0, install the new APK over it. Plug the device in and press each game.
+Each is built again this once, about 4 to 5 minutes. Your saves stay, and you don't have to copy your files again.
 
 **Enemy HP not showing on the bottom screen?** Open **Options > Gameplay**, set **Enemy info** to **Reveal all**, and start the
 game again. New installs of v0.1.2 have it on.
 
-**Does it slow down?** Open **Options**, set **Smooth edges** to **Low**, and start the game again. High also turns on
-heavy shading that took over two thirds of the graphics time where it was measured (Kilika Woods, 1080p). For now, Low also makes
-the textures softer. A lighter High is planned.
+**Does it slow down?** Open **Options > Graphics** and set **Preset** to **Performance**, then start the game again.
 
 Updates install over the old version and keep your saves. **Uninstalling deletes them.**
 
@@ -63,6 +62,9 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **FFX-2's bottom screen**: live ATB gauges, a dressphere companion with a learning queue, every Garment Grid in its
   real shape, and a story tracker (steps for Chapter 1 so far,
   scene counts for the rest)
+- **Mods that replace game files**, added from a zip or read from your own game folder, each with its own switch. A page for vyacharin's
+  PS2 characters links to the author's downloads; the app has no mods in it. [How mods work](docs/mods.md)
+- **Layouts for FFX**: Clean top, Enemy focus, or your own mix
 - **A start screen** with your save cards, and options for resolution, textures, volume and what the bottom screen shows
 - **Achievements** kept in the app. Sending them to Steam is optional and off by default.
 
@@ -81,19 +83,18 @@ Reports on these help the most:
 - **GOG files with this app.** Building on the device has been tested with Steam files.
 - **SD cards and USB drives** with **Play from here**: one player has started the game that way so far
 - **FFX's map and chests** in most areas: only a few have been checked
+- **Mods**, above all in FFX-2, and **devices with one screen**
 - **Long sessions**
 
 Known problems:
 
 - FFX-2 can slow down badly for a few minutes when the device overheats in heavy places, such as the Calm Lands camp.
-- FFX-2's Calm Lands camp runs below 30 fps: 25 with Textures and Smooth edges on High, 28 to 29 on **Performance**.
 - Achievements sent to Steam: an early version unlocked the wrong one. It is fixed, but not yet confirmed with a real
   send, so leave **Send to Steam** off if that matters to you.
 
 ## What's next
 
 FFX-2's story tracker will be finished: steps for Chapters 2 to 5 and what each Episode Complete needs.
-Mod support is planned too, for mods that replace game files, such as character models and textures.
 
 Ideas for later include an optional 60 fps mode, downloading your own copy from Steam inside the app, and New Game+ for FFX.
 Those are not promised. The list is in [docs/ideas.md](docs/ideas.md), and suggestions are welcome.

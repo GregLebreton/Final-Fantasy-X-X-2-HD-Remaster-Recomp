@@ -157,6 +157,7 @@ ffx_device *ffx_d3d11_device(void);
 
 /* ---------------------------------------------------------------- draws (d3d11_draw.c) */
 enum { DRAW, DRAW_INDEXED, DRAW_INSTANCED, DRAW_INDEXED_INSTANCED };
+int ffx_draw_defer_clear(ffx_view *v, const VkClearValue *val, VkImageAspectFlags a, const VkImageSubresourceRange *r);   /* 1: the next pass does it (FFX_CLEAR_LOAD) */
 void ffx_draw(ffx_context *c, int kind, uint32_t count, uint32_t instances, uint32_t first, int32_t base, uint32_t first_inst);
 void ffx_shader_destroyed(ffx_shader *s);
 uint32_t ffx_d3d11_context_vtable(void);       /* d3d11_context.c */

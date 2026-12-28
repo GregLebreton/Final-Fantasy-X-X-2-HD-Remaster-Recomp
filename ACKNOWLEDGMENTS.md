@@ -16,9 +16,18 @@ This port stands on other people's work. Thank you to:
 - **[UnX](https://github.com/Kaldaien/UnX)** by Kaldaien (MIT License): where FFX keeps who took part in a fight and who
   earns AP, used for the Shared AP option. Its notes on FFX-2's loading helped too. No code taken.
 - **[ffx-rust](https://github.com/yutamago/ffx-rust)** by yutamago (MIT or Apache-2.0): names of FFX's values for the target
-  cursor, the battle display, random battles and the mini-map, and how event scripts and treasures are stored. No code was taken.
+  cursor, the battle display, random battles and the mini-map, and how event scripts and treasures are stored. The 60 fps test's way of showing
+  effects again between game steps (`runtime/host/ffx_effects.c`) is adapted from its fps-unlock mod, under the MIT License.
 - **[Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit)** and the FFX modding and
   speedrunning community, whose published research on the HD Remaster pointed the way.
+
+## Mods the app links to
+
+- **Restore PS2 Tidus, Yuna, Auron, Wakka, Lulu, Rikku and Seymour "but Fully Refined"** by
+  [vyacharin](https://www.nexusmods.com/profile/vyacharin/mods?gameId=1515) on Nexus Mods. The app has none of these mods and
+  does not change them: players download them from the author's pages. The author thanks **ffgriever** (External File Loader), the
+  **Fahrenheit team** (research into the game's code), **Impulserina** (the pioneer of bringing the PS2 look back to the
+  Remaster) and Tsuda Kageyu (MinHook); the original models and textures are Square Enix's.
 
 ## Libraries in the app
 

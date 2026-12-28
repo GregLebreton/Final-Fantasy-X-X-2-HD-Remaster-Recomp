@@ -42,7 +42,14 @@ final class OptionsMenu extends View {
         Supplier<String> value, say;      /* the text at the right; what replaces note while it has something to say */
         Runnable act;
         boolean start, apart;             /* start: takes effect at the next game start; apart: a gap above it */
+        LayoutDemo demo;                  /* a moving picture in place of the text (Info) */
+        Supplier<boolean[]> seen;         /* for it: spotlight, battle info down, map down */
+        IntSupplier first;                /* and the page outside battle */
         boolean keep;                     /* not touched by Restore defaults */
+        boolean sub;                      /* a line under a preset: drawn a step in */
+        boolean covered;                  /* set by its preset, which puts it back too */
+        boolean preset;                   /* it sets others: put back after them */
+        java.util.function.BooleanSupplier only;   /* there only while this says so */
         Row(String name, int game) { this.name = name; this.game = game; }
         Row says(String what, String affects, String best, String note) { this.what = what; this.affects = affects; this.best = best; this.note = note; return this; }
         Row picks(int def, IntSupplier get, IntConsumer set, String... c) { this.def = def; this.get = get; this.set = set; choices = c; return this; }
@@ -53,9 +60,10 @@ final class OptionsMenu extends View {
 
     static final class Page {
         final String name;
-        final List<Row> rows = new ArrayList<>();
+        final List<Row> all = new ArrayList<>(), rows = new ArrayList<>();   /* every line, and those there now */
         Page(String name) { this.name = name; }
-        Row add(Row r) { rows.add(r); return r; }
+        Row add(Row r) { all.add(r); return r; }
+        void lay() { rows.clear(); for (Row r : all) if (r.only == null || r.only.getAsBoolean()) rows.add(r); }
     }
 
     /** An on or off setting as the app has always kept it: a boolean, false unless chosen. */
@@ -91,29 +99,44 @@ final class OptionsMenu extends View {
         setDefaultFocusHighlightEnabled(false);
     }
 
-    /** All rows added: a Restore row for each page that has settings, and the last place picked again. */
+    /** All rows added: the last place picked again. */
     void ready() {
-        Row all = null;
-        for (Page g : pages) for (Row r : g.rows) if (r.name.startsWith("Restore all")) all = r;
         List<Row> every = new ArrayList<>();
-        for (Page g : pages) {
-            List<Row> of = new ArrayList<>();
-            for (Row r : g.rows) if (r.choices != null && !r.keep) of.add(r);
-            every.addAll(of);
-            if (of.isEmpty()) continue;
-            Row r = g.add(new Row("Restore " + g.name + " defaults", BOTH));
-            r.says("Puts the settings on this page back to how they came. You see the list and confirm first.", "Only the " + g.name + " page.", "", "");
-            r.apart = true;
-            r.does("Restore this page", () -> "", () -> askRestore(r.name, of));
-        }
-        if (all != null) { Row r = all; r.does("Restore everything", () -> "", () -> askRestore(r.name, every)); }
+        for (Page g : pages) { g.lay(); every.addAll(settings(g)); }
+        for (Page g : pages) for (Row r : g.rows) if (r.name.startsWith("Restore all")) r.does("Restore everything", () -> "", () -> askRestore(r.name, every));
         page = Math.min(page, pages.size() - 1);
         row = Math.min(row, pages.get(page).rows.size() - 1);
         at = -1;
         tinted();
     }
 
+    private static List<Row> settings(Page g) {
+        List<Row> of = new ArrayList<>();
+        for (Row r : g.all) if (r.choices != null && !r.keep) of.add(r);
+        return of;
+    }
+
+    /** X: this page's settings back to how they came, after a question. */
+    private void restorePage() {
+        Page g = pages.get(page);
+        List<Row> of = settings(g);
+        if (quiet() && !of.isEmpty()) askRestore("Restore " + g.name + " defaults", of);
+        refresh();
+    }
+
+    /** A setting changed: lines under a preset may come or go. The chosen line stays chosen. */
+    private void laid() {
+        Page g = pages.get(page);
+        Row was = now();
+        for (Page o : pages) o.lay();
+        int i = g.rows.indexOf(was);
+        if (i < 0) { row = Math.min(row, g.rows.size() - 1); at = -1; } else if (i != row) { row = i; at = -1; }
+    }
+
     Row now() { return pages.get(page).rows.get(row); }
+
+    /** No question or text over the rows. */
+    boolean quiet() { return ask == null && sheet == null; }
 
     void refresh() { invalidate(); if (info != null) info.invalidate(); }
 
@@ -141,7 +164,7 @@ final class OptionsMenu extends View {
     void set(int i) {
         Row r = now();
         if (r.choices == null || i < 0 || i >= r.can()) return;
-        if (i != r.get.getAsInt()) { r.set.accept(i); flash = System.nanoTime(); }
+        if (i != r.get.getAsInt()) { r.set.accept(i); laid(); flash = System.nanoTime(); }
         refresh();
     }
 
@@ -177,13 +200,17 @@ final class OptionsMenu extends View {
         List<Row> changed = new ArrayList<>();
         for (Row r : of) {
             int i = r.get.getAsInt();
-            if (r.shown < 99 || i == r.def) continue;   /* a preset follows the settings it stands for */
-            changed.add(r);
+            if (r.covered || i == r.def) continue;   /* its preset puts it back */
+            if (r.preset) changed.add(r); else changed.add(0, r);   /* presets last: a line under one makes it Custom */
             asked.add(new String[] { r.name, r.choices[i], r.choices[r.def] });
         }
         ask = changed.isEmpty() ? name : name + "?";
         no = false;
-        yes = changed.isEmpty() ? null : () -> { for (Row r : changed) r.set.accept(r.def); };
+        yes = changed.isEmpty() ? null : () -> {
+            for (Row r : changed) r.set.accept(r.def);
+            for (Row r : of) if (r.preset) r.set.accept(r.def);   /* a line under it may have made it Custom */
+            laid();
+        };
     }
 
     private void answer() {
@@ -247,7 +274,7 @@ final class OptionsMenu extends View {
             return true;
         }
         return k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
-                || k == KeyEvent.KEYCODE_BUTTON_B || super.onKeyDown(k, e);
+                || k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BUTTON_X || super.onKeyDown(k, e);
     }
 
     @Override public boolean onKeyUp(int k, KeyEvent e) {
@@ -256,6 +283,7 @@ final class OptionsMenu extends View {
             return true;
         }
         if (k == KeyEvent.KEYCODE_BUTTON_B) { back(); return true; }
+        if (k == KeyEvent.KEYCODE_BUTTON_X) { restorePage(); return true; }
         return super.onKeyUp(k, e);
     }
 
@@ -475,9 +503,10 @@ final class OptionsMenu extends View {
 
         for (int i = 0; i < top.length; i++) {
             Row o = g.rows.get(i);
-            float base = top[i] + 53, x = l + 28;
+            float base = top[i] + 53, x = l + (o.sub ? 84 : 28);
             boolean on = i == row;
             if (o.game != BOTH) { p.setColor(color(o.game)); c.drawRect(l, top[i], l + 8, top[i] + ROWH, p); }
+            if (o.sub) { p.setColor(on ? GOLD : Color.rgb(95, 109, 136)); c.drawRect(l + 44, top[i] + 18, l + 47, top[i] + 41, p); c.drawRect(l + 44, top[i] + 38, l + 66, top[i] + 41, p); }
             x += say(c, p, serif, o.name, x, base, 38, on ? Color.WHITE : o.apart ? Color.rgb(201, 210, 226) : TEXT, Paint.Align.LEFT) + 18;
             if (o.game != BOTH) {
                 String s = o.game == X ? "FFX" : "X-2";
@@ -556,6 +585,12 @@ final class OptionsMenu extends View {
         x = key(c, x, "B", this::back);
         x += say(c, p, sans, "Back", x, 1044, 29, col, Paint.Align.LEFT);
         spot(s - 10, 992, x + 20, 1080, this::back);
+        if (sheet == null && ask == null && !settings(pages.get(page)).isEmpty()) {
+            float q = x += 40;
+            x = key(c, x, "X", this::restorePage);
+            x += say(c, p, sans, "Page defaults", x, 1044, 29, col, Paint.Align.LEFT);
+            spot(q - 10, 992, x + 20, 1080, this::restorePage);
+        }
         if (sheet == null) for (Row o : pages.get(page).rows) if (o.start) {
             float w = say(c, p, sans, "Next game start", r, 1044, 29, GOLD, Paint.Align.RIGHT);
             again(c, p, r - w - 24, 1034, 11, GOLD);
@@ -636,6 +671,16 @@ final class OptionsMenu extends View {
             c.translate(offX, offY);
             c.scale(k, k);
             Row o = m.now();
+            if (o.demo != null) {
+                int on = o.get.getAsInt(), n = Math.max(o.can(), on + 1);
+                for (int i = 0; i < n; i++) if (at[i] == null) at[i] = new RectF();
+                boolean[] is = o.seen.get();
+                o.demo.draw(c, k, on, n, is[0], is[1], is[2], o.first.getAsInt(), at, android.os.SystemClock.uptimeMillis());
+                buttons = n;
+                c.restore();
+                postInvalidateDelayed(BattlePanel.calm ? 500 : 33);
+                return;
+            }
             box(c, p, 36, 36, 1204, 836, 8, Color.argb(212, 7, 11, 28), Color.argb(212, 7, 11, 28), false, Color.argb(115, 108, 127, 160), 2);
             float l = 84, r = 1156;
             say(c, p, m.bold, TITLE[o.game], l, 100, 28, color(o.game), Paint.Align.LEFT);

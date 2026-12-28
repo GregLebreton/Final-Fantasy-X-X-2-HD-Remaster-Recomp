@@ -27,7 +27,8 @@ No default changes and nothing is removed. The stored names stay, so everybody's
 | Skip tutorials | Gameplay | FFX only | Off | next game start |
 | Turbo speed | Gameplay | FFX only | 4x | next game start |
 | Turbo in battles | Gameplay | FFX only | On | next game start |
-| Resolution, Textures, Quality ("Smooth edges") | Graphics | both | 720p, Low, Low | next game start |
+| Resolution, Textures, Quality ("Smooth edges") | Graphics | both | 720p, Low, Off | next game start |
+| Shadows, Ambient shading (new 27 December 2026) | Graphics | both | Simple, Off | next game start |
 | FPS counter | Graphics | both | Shown | next game start; a tap on it works while playing |
 | Steam sign-in, Send to Steam, the list | Achievements | both | Send: Off | at once |
 | FFX-2 touch changes | Experimental | FFX-2 only | Off | next game start |
@@ -118,3 +119,43 @@ updating is always optional.
 - Follow the game's menu: Off stays on Party in the Sphere Grid, On shows the grid page.
 - Voice 60 and music 80 are in GameSetting.ini after a start from the start screen.
 - Smooth edges on High draws blue holes around leaves in FFX: not fixed yet.
+
+## Graphics options, 27 December 2026 (test app 46)
+
+- The app now always writes `Quality=VQ_CUSTOM`. With any other value the games ignore the single lines and use their own preset.
+- Lines written: Resolution, Anisotropic and TextureQuality (Textures), PostAA (Smooth edges, FXAA), Shadow (0 or 1), HDAO (Off or Low); MSAA and UnSharpMask off.
+- Checked on the Thor: the Quality preset reaches the file; both games run at 30 fps with it; three FFX battles played without a crash; a first start with no settings file comes up in English. The contents of the file from that first start could not be read.
+- Not checked: GOG files, long sessions, heat.
+
+## Layout presets, 27 December 2026 (test app 50)
+
+One FFX row on the Dual Screen page, "Layout". The bottom screen shows a moving picture of both screens for it.
+
+| Layout | Battle layout | Battle info on top | Map on top | First page |
+|---|---|---|---|---|
+| Clean top (default) | Full | Hidden | Hidden | Map |
+| Enemy focus | Spotlight | Shown | Shown | Party |
+| Custom | any other mix; shows only when the settings are one | | | |
+
+- Classic (everything on both screens) was dropped: it shows the HP and turn order twice.
+- Whoever had the app before keeps the layout they had. The old defaults are written down once, at the first start (`layout_kept`).
+- One screen only: off. Nothing leaves the top screen, and the row is not there.
+- The picture (LayoutDemo.java): the small bottom screen is the real panel with made-up numbers and a made-up map; the top one is the battle picture of the game's own tutorial (help_us/helpgra help6) with its numbers and windows covered by pieces of its own sky and sand, and the menu, HP and turn order drawn over it. Behind the page: two paintings from the same help pages. All read from the player's own files; none of it is in the app. Test app 50: both layouts seen in the preview and in the game (Kilika, walking and one battle each).
+- FFX-2 has no layout options yet.
+
+## Shorter menu, 27 December 2026 (test app 53)
+
+| Page | Lines before | Lines now | What changed |
+|---|---|---|---|
+| Gameplay | 7 | 6 | Restore is on X |
+| Graphics | 8 | 2, or 7 on Custom | five lines under Preset |
+| Dual Screen | 17 | 6, or 15 on Custom | nine lines under Layout; one Follow the game's menu |
+| Audio | 4 | 3 | |
+| Achievements | 5 | 3 | View achievements is on the start screen |
+| Mods | 6 | 4 and the mods | |
+| Experimental | 3 | 2 | |
+| System | 9 | 6 | one line each for version and updates, files, folder |
+
+- `Row.only` decides whether a line is there; `under()` in StartActivity ties lines to their preset. `own_picture` and `own_layout` remember that Custom was chosen, so lines do not vanish when the settings happen to equal a preset.
+- Follow your aim and the four page switches are not set by the layouts, except that Clean top needs the Map page. Changed ones stay visible under any layout.
+- Restoring a page puts its preset back last.

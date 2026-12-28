@@ -147,6 +147,12 @@ static void hash_end(hash_t *s) {
     s->done = 1;
 }
 
+void ffx_md5(const void *p, uint32_t n, uint8_t out[16]) {      /* ffx_mods.c */
+    hash_t s;
+    hash_init(&s, CALG_MD5), hash_add(&s, p, n), hash_end(&s);
+    memcpy(out, s.out, 16);
+}
+
 /* a file's SHA-256 as lower-case hex (ffx_release.c); 0 if it cannot be read */
 int ffx_sha256_file(const char *path, char hex[65]) {
     static uint8_t buf[1 << 16];
