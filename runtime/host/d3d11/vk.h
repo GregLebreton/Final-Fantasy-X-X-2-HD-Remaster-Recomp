@@ -67,7 +67,7 @@ typedef struct {
 
 int ffx_vk_init(void);                                  /* 0: the device and the window's swapchain are up */
 VkCommandBuffer ffx_vk_cmd(void);                       /* this frame's command buffer, recording */
-/* Show `src` (w x h, in GENERAL layout) in the window, letterboxed; ends the frame. */
+/* Show `src` (w x h, in GENERAL layout) in the window using FFX_DISPLAY_MODE; ends the frame. */
 void ffx_vk_present(VkImage src, uint32_t w, uint32_t h);
 void ffx_vk_flush(void);                                /* submit what is recorded and wait (reads back) */
 uint32_t ffx_vk_memtype(uint32_t bits, VkMemoryPropertyFlags want);

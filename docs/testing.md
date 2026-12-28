@@ -40,7 +40,7 @@ An update installs over the old version and keeps your saves; the app then puts 
 again, mostly in under a minute. **Uninstalling deletes your saves.** From v0.1.2 on, the app looks for a new version when it opens
 (Options, System). It downloads only after your yes.
 
-Your saves are in `Android/data/com.ffxthor.game.ondevice/files/User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster`, in a folder
+Your saves are in `Android/data/com.ffxandroid.ggd.ondevice/files/User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster`, in a folder
 for each game. PC saves can be copied there; keep a copy of what you replace.
 
 ## Controls
@@ -60,7 +60,7 @@ The device's Back key asks before quitting: save in the game first.
 ## Reporting a problem
 
 Say what you were doing, where in the game, whether your copy is from Steam or GOG, and which device
-you have. Attach these files from `Android/data/com.ffxthor.game.ondevice/files`:
+you have. Attach these files from `Android/data/com.ffxandroid.ggd.ondevice/files`:
 
 - `ffx.log`, from the last time the game ran (copy it before you start the game again)
 - `ffxbuild.log` (or `ffx2build.log` for FFX-2), if the build failed

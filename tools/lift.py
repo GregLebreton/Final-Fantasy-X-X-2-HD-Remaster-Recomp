@@ -23,6 +23,7 @@ and pefile, e.g. ../../../Users/<you>/Projects/re2-recomp/.venv/Scripts/python.e
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -177,6 +178,8 @@ class KeepTimes:
 
 
 def find_bash():
+    if os.name != 'nt':
+        return shutil.which('bash') or shutil.which('sh') or '/bin/sh'
     for c in (r'C:/Program Files/Git/bin/bash.exe', r'C:/Program Files/Git/usr/bin/bash.exe', 'bash', 'sh'):
         if os.path.isabs(c) and not os.path.isfile(c):
             continue

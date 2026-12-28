@@ -22,17 +22,19 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_android as ba  # noqa: E402
 import build_native        # noqa: E402
 import release              # noqa: E402
+from undeb import undeb      # noqa: E402
 
 HERE = ba.HERE
 OUT = os.path.join(HERE, 'build', 'ondevice')
 TERMUX = os.environ.get('TERMUX') or os.path.expanduser('~/Projects/re2-recomp/build/termux')
-NDK_TC = os.path.join(ba.NDK, 'toolchains', 'llvm', 'prebuilt', 'windows-x86_64')
+NDK_TC = os.environ.get('NDK_TC') or os.path.join(ba.NDK, 'toolchains', 'llvm', 'prebuilt', ba.HOST)
 LIBS = ['libLLVM.so', 'libclang-cpp.so', 'libc++_shared.so', 'libffi.so', 'libz.so.1', 'libzstd.so.1',
         'libxml2.so.16', 'libiconv.so', 'liblzma.so.5', 'libpython3.14.so', 'libandroid-support.so',
         'libcapstone.so', 'libbz2.so.1.0', 'libexpat.so.1']
@@ -40,6 +42,42 @@ PROGRAMS = {'libexe_clang.so': 'bin/clang-21', 'libexe_lld.so': 'bin/lld', 'libe
 STDLIB_DROP = {'test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'pydoc_data', '__pycache__',
                'site-packages', 'config-3.14-aarch64-linux-android'}
 STUBS = ['crtbegin_so.o', 'crtend_so.o', 'libc.so', 'libm.so', 'libdl.so', 'liblog.so', 'libandroid.so']
+REPO = 'https://packages.termux.dev/apt/termux-main/pool/main'
+DEBS = [
+    'c/clang/clang_21.1.8-3_aarch64.deb',
+    'libl/libllvm/libllvm_21.1.8-3_aarch64.deb',
+    'l/lld/lld_21.1.8-3_aarch64.deb',
+    'libc/libc++/libc++_30_aarch64.deb',
+    'z/zlib/zlib_1.4_aarch64.deb',
+    'z/zstd/zstd_1.6.0_aarch64.deb',
+    'libx/libxml2/libxml2_2.15.4-1_aarch64.deb',
+    'libi/libiconv/libiconv_1.19.1_aarch64.deb',
+    'libl/liblzma/liblzma_5.8.5_aarch64.deb',
+    'libf/libffi/libffi_3.8.3_aarch64.deb',
+    'p/python/python_3.14.11_aarch64.deb',
+    'c/capstone/capstone_5.0.9_aarch64.deb',
+    'liba/libandroid-support/libandroid-support_29-1_aarch64.deb',
+    'libb/libbz2/libbz2_1.0.8-8_aarch64.deb',
+    'libe/libexpat/libexpat_2.11.0_aarch64.deb',
+]
+
+
+def termux_root():
+    debs = os.path.join(TERMUX, 'deb')
+    os.makedirs(debs, exist_ok=True)
+    for d in DEBS:
+        name = os.path.basename(d)
+        path = os.path.join(debs, name)
+        if not os.path.isfile(path):
+            print('downloading', name)
+            urllib.request.urlretrieve(f'{REPO}/{d.replace("+", "%2B")}', path)
+    root = os.path.join(TERMUX, 'root')
+    if not os.path.isdir(root):
+        for name in sorted(os.listdir(debs)):
+            undeb(os.path.join(debs, name), root)
+    return os.path.join(root, 'data', 'data', 'com.termux', 'files', 'usr')
+
+
 TOOLS = ['ondevice_build.py', 'lift.py', 'lift_magic.py', 'x87local.py', 'compact.py', 'buildflags.py', 'release.py']
 
 
@@ -112,9 +150,7 @@ def known_covers():
 
 
 def main():
-    usr = os.path.join(TERMUX, 'root', 'data', 'data', 'com.termux', 'files', 'usr')
-    if not os.path.isdir(usr):
-        sys.exit(f'no Termux packages in {TERMUX} (see TERMUX above)')
+    usr = termux_root()
     pcrecomp = subprocess.run([ba.bash(), os.path.join(HERE, 'tools', 'pcrecomp.sh')], check=True,
                               capture_output=True, text=True).stdout.strip().splitlines()[-1]
     os.makedirs(ba.OUT, exist_ok=True)

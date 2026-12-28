@@ -1,8 +1,8 @@
 # Final Fantasy X/X-2 HD Remaster Recomp
 
 Final Fantasy X and X-2 HD Remaster (the PC version, from Steam or GOG) recompiled to native ARM64 code
-as an Android app, made for the two screens of the AYN Thor. The game plays on the top screen; the bottom
-screen shows your party, enemies, Sphere Grid, Garment Grids and more, read live from the game.
+as an Android app for a single screen. The optional AYN Thor dual-screen presentation remains in the source
+but is disabled by default.
 
 <p align="center">
 <img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX with the top screen's HP and turn order hidden; the bottom screen shows them, with weaknesses and items">
@@ -14,14 +14,16 @@ screen shows your party, enemies, Sphere Grid, Garment Grids and more, read live
 <img src="docs/images/ps2-characters.jpg" width="49%" alt="The PS2 characters page, with a card for each of vyacharin's mods">
 </p>
 
-*Screenshots from the AYN Thor: the top screen above, the bottom screen below it, enlarged to the same width.*
+*Screenshots from the optional AYN Thor dual-screen presentation: the top screen above, the bottom screen below it, enlarged to the same width.*
+
+**Single-screen Android:** the second-screen presentation is disabled by default. For a Thor dual-screen test build, pass `-PdualScreen=true` to Gradle.
 
 **You need your own copy of the game.** Neither this repository nor its releases hold any of its files: the app
 makes the game on your device, from your own files.
 
 This page is the home of the project: test versions now, the full release later.
 
-**v0.2.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
+**v0.3.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
 
 ## Install
 
@@ -94,7 +96,9 @@ Known problems:
 
 ## What's next
 
-FFX-2's story tracker will be finished: steps for Chapters 2 to 5 and what each Episode Complete needs.
+The execution roadmap for coding agents is [docs/roadmap.md](docs/roadmap.md). Its first task is `DISPLAY-01`: `Fit`/`Stretch` display scaling for full-screen play.
+
+The next companion-app feature is FFX-2's story tracker: steps for Chapters 2 to 5 and what each Episode Complete needs.
 
 Ideas for later include an optional 60 fps mode, downloading your own copy from Steam inside the app, and New Game+ for FFX.
 Those are not promised. The list is in [docs/ideas.md](docs/ideas.md), and suggestions are welcome.

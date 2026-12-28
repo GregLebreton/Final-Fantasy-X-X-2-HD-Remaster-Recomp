@@ -4,6 +4,8 @@ Apart from the planned part, these are things that may come, in no fixed order. 
 is in the app unless it says so.
 Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp/issues).
 
+For the current execution order and agent task rules, see [roadmap.md](roadmap.md).
+
 ## Planned
 
 - **Finishing FFX-2's story tracker**: written steps for Chapters 2 to 5, and what each Episode Complete needs. Today only
@@ -56,6 +58,7 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
 
 ## The app
 
+- Full-screen display scaling with `Fit` (preserve the aspect ratio) and `Stretch` (fill the screen)
 - The same page layout in both games
 - Using the bottom screen with the controller
 

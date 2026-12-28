@@ -17,6 +17,7 @@ is easier to get right with argument lists than with shell word splitting.
 import concurrent.futures as cf
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -28,7 +29,9 @@ GAME = sys.argv[1] if len(sys.argv) > 1 else 'ffx'
 DEV_TOOLS = os.environ.get('DEV_TOOLS', os.path.expanduser('~/dev-tools'))
 ANDROID_HOME = os.environ.get('ANDROID_HOME', os.path.join(DEV_TOOLS, 'android-sdk'))
 NDK = os.environ.get('NDK') or sorted(glob.glob(os.path.join(ANDROID_HOME, 'ndk', '*')))[-1]
-CLANG = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', 'windows-x86_64', 'bin', 'clang.exe')
+HOST = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64'
+EXE = '.exe' if os.name == 'nt' else ''
+CLANG = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', HOST, 'bin', 'clang' + EXE)
 OPT = os.environ.get('OPT', '-O2')
 TARGET = os.environ.get('TARGET', 'android')
 if TARGET == 'win':
@@ -38,6 +41,8 @@ JOBS = int(os.environ.get('JOBS', os.cpu_count() or 4))
 
 
 def bash():
+    if os.name != 'nt':
+        return shutil.which('bash') or shutil.which('sh') or '/bin/sh'
     for c in (r'C:/Program Files/Git/bin/bash.exe', 'bash', 'sh'):
         if not os.path.isabs(c) or os.path.isfile(c):
             return c

@@ -28,6 +28,7 @@ No default changes and nothing is removed. The stored names stay, so everybody's
 | Turbo speed | Gameplay | FFX only | 4x | next game start |
 | Turbo in battles | Gameplay | FFX only | On | next game start |
 | Resolution, Textures, Quality ("Smooth edges") | Graphics | both | 720p, Low, Off | next game start |
+| Display (Fit/Stretch) | Graphics | both | Fit | next game start |
 | Shadows, Ambient shading (new 27 December 2026) | Graphics | both | Simple, Off | next game start |
 | FPS counter | Graphics | both | Shown | next game start; a tap on it works while playing |
 | Steam sign-in, Send to Steam, the list | Achievements | both | Send: Off | at once |

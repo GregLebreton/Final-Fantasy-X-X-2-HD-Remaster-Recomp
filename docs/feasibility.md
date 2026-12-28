@@ -242,7 +242,7 @@ render correctly on the PC test host (RTX 3050 Ti), at about 22 frames a second 
 
 ## The Thor build (2026-12-13)
 
-One app for both games: `com.ffxthor.game`, a start screen with FINAL FANTASY X and X-2, each
+One app for both games: `com.ffxandroid.ggd`, a start screen with FINAL FANTASY X and X-2, each
 game a library of its own (`libffx.so`, `libffx2.so`) holding the lifted exe, the five lifted
 DLLs and the runtime. A game not built into the APK shows as coming later; one whose files are
 missing says which, and where they go.

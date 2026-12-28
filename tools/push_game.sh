@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copy the game files the app needs from the Steam or GOG copy on this PC to the Thor, into the app's
-# folder (/sdcard/Android/data/com.ffxthor.game/files): the exes, the five lifted DLLs, each
+# folder (/sdcard/Android/data/com.ffxandroid.ggd/files): the exes, the five lifted DLLs, each
 # game's data archive and the settings folder. About 21 GB for FFX, 17 GB more for FFX-2.
 #   tools/push_game.sh [ffx|ffx2|both] [copy]
 # copy: a folder, steam or gog (default: the copy found on this PC). tools/release.py checks it
@@ -14,7 +14,7 @@ export MSYS_NO_PATHCONV=1
 DEV_TOOLS=${DEV_TOOLS:-$(cd ~ && (pwd -W 2>/dev/null || pwd))/dev-tools}
 ANDROID_HOME=${ANDROID_HOME:-$DEV_TOOLS/android-sdk}
 ADB=${ADB:-$ANDROID_HOME/platform-tools/adb.exe}
-PKG=com.ffxthor.game
+PKG=com.ffxandroid.ggd
 D=/sdcard/Android/data/$PKG/files
 TMP=/sdcard/Download/ffx-push.tmp
 WHICH=${1:-ffx}

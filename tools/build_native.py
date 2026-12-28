@@ -23,7 +23,7 @@ def build(termux):
     """Returns the paths of the two programs, made again when a source is newer."""
     import capstone
     lib = os.path.join(termux, 'root', 'data', 'data', 'com.termux', 'files', 'usr', 'lib')
-    cxx = os.path.join(ba.NDK, 'toolchains', 'llvm', 'prebuilt', 'windows-x86_64', 'bin', 'clang++.exe')
+    cxx = os.path.join(ba.NDK, 'toolchains', 'llvm', 'prebuilt', ba.HOST, 'bin', 'clang++' + ba.EXE)
     base = [cxx, '--target=aarch64-linux-android30', '-std=c++17', '-O2', '-static-libstdc++', '-Wl,--strip-all', '-Wl,-z,max-page-size=16384']
     newest = max(os.path.getmtime(os.path.join(SRC, n)) for n in os.listdir(SRC) if n.endswith(('.cpp', '.h', '.inc')))
     os.makedirs(OUT, exist_ok=True)

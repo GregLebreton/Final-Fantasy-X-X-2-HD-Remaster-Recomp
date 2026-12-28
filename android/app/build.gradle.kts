@@ -19,25 +19,29 @@ val onDevice = (findProperty("ondevice") as String?) == "true"
 // -PfolderTest=true: a test version beside the public one, with a package of its own. It does not look for updates.
 val folderTest = onDevice && (findProperty("folderTest") as String?) == "true"
 
+// Single-screen Android is the default. -PdualScreen=true retains the Thor second-screen presentation.
+val dualScreen = (findProperty("dualScreen") as String?) == "true"
+
 // The key of the releases: a properties file with storeFile (relative to it), storePassword, keyAlias and
 // keyPassword, named by FFX_SIGNING. It stays outside the repository.
 val signingFile = System.getenv("FFX_SIGNING")?.let { file(it) }?.takeIf { it.isFile }
 val signingProps = signingFile?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
-    namespace = "com.ffxthor.game"
+    namespace = "com.ffxandroid.ggd"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = if (folderTest) "com.ffxthor.game.foldertest" else if (onDevice) "com.ffxthor.game.ondevice" else "com.ffxthor.game"
+        applicationId = if (folderTest) "com.ffxandroid.ggd.foldertest" else if (onDevice) "com.ffxandroid.ggd.ondevice" else "com.ffxandroid.ggd"
         resValue("string", "app_name", if (folderTest) "FFX/X-2 FOLDER TEST" else if (onDevice) "FFX/X-2 (builds on device)" else "FFX/X-2 (recomp)")
         buildConfigField("boolean", "ON_DEVICE", onDevice.toString())
         buildConfigField("boolean", "PLAY_FOLDER", onDevice.toString())
         buildConfigField("boolean", "FOLDER_TEST", folderTest.toString())
+        buildConfigField("boolean", "DUAL_SCREEN", dualScreen.toString())
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.2.0"
+        versionCode = 9
+        versionName = "0.3.0"
         // Updater.java: the list of releases, and where their APKs must come from. To test an update, a
         // build can be given another list (updateFeed, updateFiles) and an older version (appCode, appVersion).
         val repo = "RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp"

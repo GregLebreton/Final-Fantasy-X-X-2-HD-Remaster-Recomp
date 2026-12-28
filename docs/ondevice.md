@@ -1,7 +1,7 @@
 # The app that builds the game on the device
 
 `sh tools/build_ondevice.sh` makes `build/ffx-recomp-<version>-android-arm64.apk`: an APK with no game
-code (app "FFX/X-2 (builds on device)", package `com.ffxthor.game.ondevice`, so it installs beside the
+code (app "FFX/X-2 (builds on device)", package `com.ffxandroid.ggd.ondevice`, so it installs beside the
 other). It carries the converter, a compiler and this project's runtime, and makes the games on the
 device from the user's own Steam or GOG files. Everything made from the game stays on that device.
 

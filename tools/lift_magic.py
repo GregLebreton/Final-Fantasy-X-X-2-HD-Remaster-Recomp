@@ -19,6 +19,7 @@ FORCE=1 (after a change to pcrecomp's lifter). GEN_DIR: as for tools/lift.py.
 import concurrent.futures as cf
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -39,6 +40,8 @@ ALIGN = 0x10000
 
 
 def find_bash():
+    if os.name != 'nt':
+        return shutil.which('bash') or shutil.which('sh') or '/bin/sh'
     for c in (r'C:/Program Files/Git/bin/bash.exe', 'bash', 'sh'):
         if not os.path.isabs(c) or os.path.isfile(c):
             return c

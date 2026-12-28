@@ -15,7 +15,7 @@ ADB=${ADB:-$ANDROID_HOME/platform-tools/adb.exe}
 JDK=${JAVA_HOME:-$(ls -d "$DEV_TOOLS"/jdk-17* | head -1)}
 GRADLE=${GRADLE:-$(ls -d "$DEV_TOOLS"/gradle-*/bin/gradle | tail -1)}
 PY=${PY:-python}
-PKG=com.ffxthor.game
+PKG=com.ffxandroid.ggd
 D=/sdcard/Android/data/$PKG/files
 TOP_DISPLAY=${TOP_DISPLAY:-4630946441858561667}   # the Thor's top screen, for screencap -d
 BUILD=1; ONLY=0; EXE=FFX.exe

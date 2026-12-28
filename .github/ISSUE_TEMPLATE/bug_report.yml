@@ -52,6 +52,6 @@ body:
     attributes:
       label: Log
       description: |
-        From `Android/data/com.ffxthor.game.ondevice/files/`: `ffx.log` for either game, `ffxbuild.log` or `ffx2build.log` for setup.
+        From `Android/data/com.ffxandroid.ggd.ondevice/files/`: `ffx.log` for either game, `ffxbuild.log` or `ffx2build.log` for setup.
         Paste the end of it, or attach the file.
       render: text

@@ -30,7 +30,11 @@ SDL2_SRC = os.environ.get('SDL2_SRC') or sorted(glob.glob(os.path.join(DEV_TOOLS
 CMAKE_BIN = sorted(glob.glob(os.path.join(ANDROID_HOME, 'cmake', '*', 'bin')))[-1]
 JOBS = int(os.environ.get('JOBS', os.cpu_count() or 4))
 API = 30
-CLANG = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', 'windows-x86_64', 'bin', 'clang.exe')
+HOST = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64'
+EXE = '.exe' if os.name == 'nt' else ''
+CMAKE = os.path.join(CMAKE_BIN, 'cmake' + EXE)
+NINJA = os.environ.get('NINJA') or os.path.join(CMAKE_BIN, 'ninja' + EXE)
+CLANG = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', HOST, 'bin', 'clang' + EXE)
 TGT = [f'--target=aarch64-linux-android{API}']
 B = os.path.join(HERE, 'build', 'android')
 OUT = os.path.join(HERE, 'build', 'jniLibs', 'arm64-v8a')
@@ -38,6 +42,8 @@ GAMES = {'ffx': 'FFX.exe', 'ffx2': 'FFX-2.exe'}
 
 
 def bash():
+    if os.name != 'nt':
+        return shutil.which('bash') or shutil.which('sh') or '/bin/sh'
     for c in (r'C:/Program Files/Git/bin/bash.exe', 'bash', 'sh'):
         if not os.path.isabs(c) or os.path.isfile(c):
             return c
@@ -52,12 +58,12 @@ def sdl2(share=False):
     out = os.path.join(B, 'sdl2_share' if share else 'sdl2')
     extra = ['-DCMAKE_C_FLAGS=' + ' '.join(f'"{f}"' for f in no_paths()), '-DCMAKE_SHARED_LINKER_FLAGS=-s'] if share else []
     if not os.path.isfile(os.path.join(out, 'libSDL2.so')):
-        subprocess.run([os.path.join(CMAKE_BIN, 'cmake.exe'), '-S', SDL2_SRC, '-B', out, '-G', 'Ninja',
-                        '-DCMAKE_MAKE_PROGRAM=' + os.path.join(CMAKE_BIN, 'ninja.exe'),
+        subprocess.run([CMAKE, '-S', SDL2_SRC, '-B', out, '-G', 'Ninja',
+                        '-DCMAKE_MAKE_PROGRAM=' + NINJA,
                         '-DCMAKE_TOOLCHAIN_FILE=' + os.path.join(NDK, 'build', 'cmake', 'android.toolchain.cmake'),
                         '-DANDROID_ABI=arm64-v8a', f'-DANDROID_PLATFORM=android-{API}', '-DCMAKE_BUILD_TYPE=Release',
                         '-DSDL_SHARED=ON', '-DSDL_STATIC=OFF', '-DSDL_TEST=OFF', '-DSDL_VULKAN=ON'] + extra, check=True)
-        subprocess.run([os.path.join(CMAKE_BIN, 'cmake.exe'), '--build', out, '-j', str(JOBS)], check=True)
+        subprocess.run([CMAKE, '--build', out, '-j', str(JOBS)], check=True)
     if not share:
         shutil.copy2(os.path.join(out, 'libSDL2.so'), OUT)
     return out
@@ -198,7 +204,7 @@ def main():
         sym = os.path.join(B, 'sym')
         os.makedirs(sym, exist_ok=True)
         shutil.copy2(lib, os.path.join(sym, os.path.basename(lib)))
-        strip = os.path.join(os.path.dirname(CLANG), 'llvm-strip.exe')
+        strip = os.path.join(os.path.dirname(CLANG), 'llvm-strip' + EXE)
         subprocess.run([strip, '--strip-debug', lib], check=True)
         print(f'{exe}: {lib} ({os.path.getsize(lib) >> 20} MB; with symbols in {sym})')
         built += 1

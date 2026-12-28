@@ -8,6 +8,7 @@
 #include <SDL2/SDL_vulkan.h>
 #include <SDL2/SDL_syswm.h>
 #include "win32hle.h"
+#include "ffx_display.h"
 
 #define X(f) PFN_##f f;
 FFX_VK_INSTANCE_FUNCS(X)
@@ -15,6 +16,7 @@ FFX_VK_DEVICE_FUNCS(X)
 #undef X
 static PFN_vkGetInstanceProcAddr p_gipa;
 ffx_vk_t g_vk;
+static int g_display_stretch;
 
 /* A test: another Vulkan driver for the game's own drawing. FFX_DRIVER names a driver file in the
  * game folder (Turnip); it is copied beside the game's library, since Android runs no code from
@@ -245,6 +247,7 @@ int ffx_vk_init(void) {
     if (g_vk.ready) return 0;
     SDL_Window *win = hle_screen_sdl_window();
     if (!win) { fprintf(stderr, "[vk] no window (headless)\n"); return -1; }
+    g_display_stretch = ffx_display_stretch(getenv("FFX_DISPLAY_MODE"));
     p_gipa = own_driver();
     if (!p_gipa) p_gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
     if (!p_gipa) { fprintf(stderr, "[vk] no Vulkan: %s\n", SDL_GetError()); return -1; }
@@ -800,14 +803,14 @@ void ffx_vk_present(VkImage src, uint32_t w, uint32_t h) {
     vkCmdClearColorImage(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
     image_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-    /* letterboxed: the game's picture as large as the window allows, its shape kept */
-    uint32_t W = g_vk.ext.width, H = g_vk.ext.height, dw = W, dh = (uint32_t)((uint64_t)W * h / w);
-    if (dh > H) dh = H, dw = (uint32_t)((uint64_t)H * w / h);
-    int32_t x = (int32_t)(W - dw) / 2, y = (int32_t)(H - dh) / 2;
+    /* Fit preserves the game's shape; Stretch fills the whole window. */
+    uint32_t W = g_vk.ext.width, H = g_vk.ext.height;
+    ffx_display_rect rect = ffx_display_rect_make(w, h, W, H, g_display_stretch);
+    int32_t x = rect.x, y = rect.y;
     VkImageBlit blit = {
         .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .srcOffsets = { { 0, 0, 0 }, { (int32_t)w, (int32_t)h, 1 } },
         .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-        .dstOffsets = { { x, y, 0 }, { x + (int32_t)dw, y + (int32_t)dh, 1 } },
+        .dstOffsets = { { x, y, 0 }, { x + (int32_t)rect.w, y + (int32_t)rect.h, 1 } },
     };
     vkCmdBlitImage(cmd, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
     image_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
@@ -819,7 +822,7 @@ void ffx_vk_present(VkImage src, uint32_t w, uint32_t h) {
     st_present_ns += now_ns() - tp;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || (r == VK_SUBOPTIMAL_KHR && surface_changed())) g_sc_stale = 1;
     if (r == VK_ERROR_SURFACE_LOST_KHR) g_surf_native = NULL;
-    hle_screen_gl_picture((int)w, (int)h, x, y, (int)dw, (int)dh);
+    hle_screen_gl_picture((int)w, (int)h, x, y, (int)rect.w, (int)rect.h);
     g_cur = (g_cur + 1) % FRAMES;
 }
 
