@@ -8,7 +8,7 @@ but is disabled by default.
 
 This is an adaptation of [RetroWave64's Final Fantasy X/X-2 HD Remaster Recomp](https://github.com/RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp), originally made for the AYN Thor's two screens. This fork, maintained as `alfred` on `git.gregandev.fr`, targets a single Android screen by default. The original project and this fork are distributed under the MIT License; see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) and [LICENSE](LICENSE).
 
-The current package is `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` for the on-device build), version `0.3.0`.
+The current package is `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` for the on-device build), version `0.4.0`.
 
 <p align="center">
 <img src="docs/images/ffx-battle.jpg" width="49%" alt="A battle in FFX with the top screen's HP and turn order hidden; the bottom screen shows them, with weaknesses and items">
@@ -29,7 +29,7 @@ makes the game on your device, from your own files.
 
 This page is the home of the project: test versions now, the full release later.
 
-**v0.3.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
+**v0.4.0 is an early test version.** Expect bugs, and save often. See [what still needs testing](#what-still-needs-testing).
 
 ## Install
 

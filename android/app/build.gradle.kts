@@ -40,8 +40,8 @@ android {
         buildConfigField("boolean", "DUAL_SCREEN", dualScreen.toString())
         minSdk = 30
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.3.0"
+        versionCode = 10
+        versionName = "0.4.0"
         // Updater.java: the list of releases, and where their APKs must come from. To test an update, a
         // build can be given another list (updateFeed, updateFiles) and an older version (appCode, appVersion).
         val repo = "RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp"

@@ -1,7 +1,7 @@
 # Roadmap for coding agents
 
 Last revised: 2026-12-28
-Baseline: v0.3.0
+Baseline: v0.4.0
 
 This document is the execution roadmap. `ideas.md` remains a list of possibilities; this document defines the order of work and the rules for turning an idea into a small, checkable change. A feature is not done merely because its code compiles.
 
