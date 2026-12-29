@@ -46,9 +46,8 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 - **Both games**, native, with movies, voices and saving
 - **Turbo** (Select + X), and holding R2 to fast-forward scenes in FFX
 - **Shared AP** for FFX, off by default: everyone in the party earns AP, even without taking a turn
-- **FFX's bottom screen**: turn order, HP and MP, weaknesses and damage numbers in battle; the Sphere Grid, items, gear, customizing, Aeons, the Monster Arena and Celestial Weapons outside it. It follows the enemy you aim at, and has a second battle layout, **Spotlight**
-- **FFX's map on the bottom screen**, large, with the area's treasure chests, and a page for the Al Bhed Primers. The top screen's map and battle info can be hidden, and you choose which pages show
-- **FFX-2's bottom screen**: live ATB gauges, a dressphere companion with a learning queue, every Garment Grid in its real shape, and a story tracker (steps for Chapter 1 so far, scene counts for the rest)
+- **Screen settings** Change the display setting to `fit` (original ration with side black bands) or `stretch` to fill your device screen.
+- **Import / Export Saves** Import and Export button to handle saves (export un `.zip`) in options -> system.
 - **Mods that replace game files**, added from a zip or read from your own game folder, each with its own switch. A page for vyacharin's PS2 characters links to the author's downloads; the app has no mods in it. [How mods work](docs/mods.md)
 - **Layouts for FFX**: Clean top, Enemy focus, or your own mix
 - **A start screen** with your save cards, and options for resolution, textures, volume and what the bottom screen shows
