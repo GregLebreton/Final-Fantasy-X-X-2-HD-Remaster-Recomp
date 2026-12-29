@@ -86,14 +86,17 @@ final class OptionsMenu extends View {
             sans = Typeface.SANS_SERIF, bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     private final Runnable leave;
     private final IntConsumer tint;
+    private final UiFeedback feedback;
     Info info;                             /* the bottom screen's half, when there is one */
     boolean alone;                         /* no second screen: a short description under the rows */
 
-    /** leave: Back from the menu. tint: turn the backdrop to a game's colours (0 FFX, 1 FFX-2). */
-    OptionsMenu(Context c, Runnable leave, IntConsumer tint) {
+    /** leave: Back from the menu. tint: turn the backdrop to a game's colours (0 FFX, 1 FFX-2).
+     *  feedback: short vibrations and menu beeps. */
+    OptionsMenu(Context c, Runnable leave, IntConsumer tint, UiFeedback feedback) {
         super(c);
         this.leave = leave;
         this.tint = tint;
+        this.feedback = feedback;
         setFocusable(true);
         setFocusableInTouchMode(true);
         setDefaultFocusHighlightEnabled(false);
@@ -173,17 +176,20 @@ final class OptionsMenu extends View {
         if (r.choices == null) return;
         int n = r.can(), i = r.get.getAsInt();
         set(i >= n ? (d > 0 ? 0 : n - 1) : (i + d + n) % n);   /* from Custom: to the first or the last */
+        feedback.tick();
     }
 
     void act() {
         Row r = now();
         if (r.choices != null) step(1);
         else if (r.act != null) r.act.run();
+        feedback.pick();
         refresh();
     }
 
     /** Back: out of a question or a text first, then out of the menu. */
     void back() {
+        feedback.tick();
         if (ask != null) { ask = null; refresh(); }
         else if (sheet != null) { sheet = null; refresh(); }
         else leave.run();

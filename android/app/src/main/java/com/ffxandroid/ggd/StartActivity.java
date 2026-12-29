@@ -62,7 +62,8 @@ public class StartActivity extends Activity {
             BATTLE_LAYOUT = "battle_layout",     /* FFX's battle page: 0 Full, 1 Spotlight */
             REVEAL_ENEMIES = "reveal_enemies",   /* the battle panel: all enemy info, not only what Scan or Sensor shows */
             HIDE_FPS = "hide_fps",
-            TURBO_NO_BATTLE = "turbo_no_battle";   /* Turbo stands aside in battles (it runs in them by default) */   /* the FPS readout over the game: hidden from the start */
+            TURBO_NO_BATTLE = "turbo_no_battle",   /* Turbo stands aside in battles (it runs in them by default) */
+            UI_FEEDBACK = "ui_feedback";           /* short vibrations and menu beeps in the app's menus */   /* the FPS readout over the game: hidden from the start */
 
     private static final int TEXT = Color.rgb(222, 230, 242), BORDER = Color.rgb(108, 127, 160),
             GOLD = Color.rgb(216, 181, 106);
@@ -115,6 +116,7 @@ public class StartActivity extends Activity {
         backdrop.setSave(save);
         if (bottom != null) bottom.setIndex(saveIndex);
         if (card instanceof StartArt.SaveCard) ((StartArt.SaveCard) card).show(save, saveIndex, saves.length);
+        feedback.tick();
     }
 
     private void pickSaveX2(int step) {
@@ -123,6 +125,7 @@ public class StartActivity extends Activity {
         backdrop.setSaveX2(savesX2[saveIndexX2]);
         if (bottom != null) bottom.setIndexX2(saveIndexX2);
         if (cardX2 != null) cardX2.show(savesX2[saveIndexX2], saveIndexX2, savesX2.length);
+        feedback.tick();
     }
     private int shownGame;   /* whose card shows: 0 FFX, 1 FFX-2 */
     private StartArt.X2Card cardX2;
@@ -189,6 +192,14 @@ public class StartActivity extends Activity {
         if (Updater.ON && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(Updater.AUTO, true)) Updater.look(this, false);
         root = new FrameLayout(this);
         setContentView(root);
+        feedback = new UiFeedback(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (feedback != null) feedback.release();
+        feedback = null;
+        super.onDestroy();
     }
 
     @Override
@@ -331,7 +342,7 @@ public class StartActivity extends Activity {
             } else {
                 btn = frameButton(g.title, 20, true);
                 btn.setPadding(dp(4), dp(14), dp(4), dp(14));   /* FINAL FANTASY X-2 on one line */
-                btn.setOnClickListener(v -> play(g, -1));
+                btn.setOnClickListener(v -> { feedback.pick(); play(g, -1); });
                 if (g == Games.FFX) ffxButton = btn;
                 if (g == Games.FFX2) ffx2Button = btn;
                 final int tint = g == Games.FFX2 ? 1 : 0;
@@ -359,19 +370,19 @@ public class StartActivity extends Activity {
             Button opt = optionButton();
             opt.setText("Options");
             opt.setTextSize(17);
-            opt.setOnClickListener(v -> { OptionsMenu.page = OptionsMenu.row = 0; options = true; build(); });
+            opt.setOnClickListener(v -> { feedback.pick(); OptionsMenu.page = OptionsMenu.row = 0; options = true; build(); });
             panel.addView(opt);
             optButton = opt;
             Button won = optionButton();
             won.setText("Achievements");
             won.setTextSize(17);
-            won.setOnClickListener(v -> { fromOptions = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build(); });
+            won.setOnClickListener(v -> { feedback.pick(); fromOptions = false; awards = true; awardsOf = shownGame == 1 ? Games.FFX2 : Games.FFX; build(); });
             panel.addView(won);
             if (Updater.ON) {   /* there once an update is found */
                 updateButton = optionButton();
                 updateButton.setTextSize(17);
                 updateButton.setTextColor(GOLD);
-                updateButton.setOnClickListener(v -> updatePressed());
+                updateButton.setOnClickListener(v -> { feedback.pick(); updatePressed(); });
                 panel.addView(updateButton);
             }
             if (first == null) first = opt;
@@ -380,7 +391,7 @@ public class StartActivity extends Activity {
             if (BuildService.running) {
                 Button halt = optionButton();
                 halt.setText("Stop");
-                halt.setOnClickListener(v -> { halt.setEnabled(false); halt.setText("Stopping\u2026"); new Thread(OnDevice::stop).start(); });
+                halt.setOnClickListener(v -> { feedback.pick(); halt.setEnabled(false); halt.setText("Stopping\u2026"); new Thread(OnDevice::stop).start(); });
                 panel.addView(halt);
                 first = halt;
             } else if (!BuildService.problem.isEmpty()) notes.append("\n").append(BuildService.problem);
@@ -400,6 +411,7 @@ public class StartActivity extends Activity {
     private OptionsMenu menu;   /* while it shows */
     private Button optButton;
     private boolean left;       /* just now */
+    private UiFeedback feedback;  /* short vibrations and menu beeps */
 
     private void showOptions() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -407,7 +419,7 @@ public class StartActivity extends Activity {
             shownGame = g;
             backdrop.setGame(g);
             if (bottom != null) bottom.setGame(g);
-        });
+        }, feedback);
         final int both = OptionsMenu.BOTH, x = OptionsMenu.X, x2 = OptionsMenu.X2;
 
         OptionsMenu.Page p = new OptionsMenu.Page("Gameplay");
@@ -704,6 +716,8 @@ public class StartActivity extends Activity {
                 .says("Exports FFX and FFX-2 saves to a ZIP archive.", "Only save files are included.", "", "");
         p.add(new OptionsMenu.Row("Credits", both)).does("Open credits", () -> "Open", () -> m.read(credits()))
                 .says("The free software inside this app and its licences.", "", "", "");
+        p.add(OptionsMenu.flag(prefs, "Menu feedback", both, UI_FEEDBACK, true, true, "On", "Off")).starts()
+                .says("Short vibration and a small beep when you move the cursor or confirm in the menus.", "The app's menus only, not the game itself.", "On.", "");
         OptionsMenu.Row all = p.add(new OptionsMenu.Row("Restore all defaults", both))
                 .says("Puts every setting in every category back to how it came. You see the list and confirm first.",
                         "Settings only. Saves, game files, achievements and your Steam account stay.", "", "");
@@ -990,6 +1004,7 @@ public class StartActivity extends Activity {
         if (options && ps2 && ps2View != null) { ps2View.back(); return; }
         if (options && menu != null) { menu.back(); return; }
         if (awards) { awards = steamCode = false; steamGo++; options = fromOptions; fromOptions = false; build(); return; }
+        feedback.deny();
         super.onBackPressed();
     }
 
@@ -1442,6 +1457,7 @@ public class StartActivity extends Activity {
     private void play(Games.Game g, int slot) {
         if (!BigFile.there(new File(Games.folder(this), g.data))) { checked.clear(); build(); return; }   /* the drive went meanwhile */
         applyGraphics();
+        feedback.start();
         startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_EXE, g.exe)
                 .putExtra(GameActivity.EXTRA_CONTINUE, slot));
     }
