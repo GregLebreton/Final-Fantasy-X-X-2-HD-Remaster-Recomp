@@ -11,16 +11,17 @@ Ce projet est une adaptation du [projet Final Fantasy X/X-2 HD Remaster Recomp d
 Le package actuel est `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` pour la compilation on-device), version `0.4.0`.
 
 <p align="center">
-<img src="docs/images/ffx-battle.jpg" width="49%" alt="Un combat dans FFX avec l’ordre des tours et les points de vie cachés sur l’écran du haut ; l’écran du bas affiche les faiblesses et les objets">
-<img src="docs/images/ffx-map.jpg" width="49%" alt="Les bois de Kilika dans FFX ; l’écran du bas affiche la carte et les coffres du trésor">
-<img src="docs/images/ffx2-battle.jpg" width="49%" alt="Un combat dans FFX-2 ; l’écran du bas affiche les jauges ATB et les ennemis">
-<img src="docs/images/ffx-sphere-grid.jpg" width="49%" alt="La Sphere Grid de FFX ; l’écran du bas explique le nœud choisi">
-<img src="docs/images/ffx2-garment-grid.jpg" width="49%" alt="Les Calm Lands dans FFX-2 ; l’écran du bas affiche une Garment Grid">
-<img src="docs/images/ffx-layouts.jpg" width="49%" alt="Les options de disposition de FFX ; l’écran du bas prévisualise Clean top">
-<img src="docs/images/ps2-characters.jpg" width="49%" alt="La page des personnages PS2, avec une carte pour chaque mod de vyacharin">
+<img src="docs/images/ffx-title.png" width="49%" alt="Écran-titre de FFX avec Nouvelle partie et Charger une partie">
+<img src="docs/images/ffx-cinematic.png" width="49%" alt="Illustration du titre Final Fantasy X HD Remaster">
+<img src="docs/images/ffx-cinematic-2.png" width="49%" alt="Générique de fin mentionnant le producteur de son et la musique de Nobuo Uematsu">
+<img src="docs/images/ffx-display.png" width="49%" alt="Options Graphiques avec l’affichage Display réglé sur Stretch">
+<img src="docs/images/ffx-ingame.png" width="49%" alt="Jeu dans FFX dans une grotte avec la carte visible">
+<img src="docs/images/ffx-menu.png" width="49%" alt="Menu du groupe FFX avec les statistiques des personnages et la Sphere Grid">
+<img src="docs/images/ffx-saves.png" width="49%" alt="Options Système avec les dossiers de sauvegarde, Import saves et Export saves">
+<img src="docs/images/ffx-spherier.png" width="49%" alt="Sphere Grid de FFX montrant Auron et une amélioration de personnage">
 </p>
 
-*Captures d’écran de la présentation dual-screen optionnelle de l’AYN Thor : l’écran du haut au-dessus, l’écran du bas en dessous, agrandis à la même largeur.*
+*Captures d’écran de l’application et du jeu : titre, options, sauvegardes, Sphere Grid et scènes de jeu.*
 
 **Android à écran unique :** la présentation du second écran est désactivée par défaut. Pour une compilation de test dual-screen sur Thor, passe `-PdualScreen=true` à Gradle.
 
@@ -69,6 +70,18 @@ Les mises à jour s’installent par-dessus l’ancienne version et conservent l
 **Final Fantasy X-2: Last Mission n’est pas inclus.** Il peut être ajouté si les utilisateurs le demandent ; contacte le responsable de ce fork si c’est ton cas.
 
 La liste complète, avec ce qui a et n’a pas été vérifié, est dans [docs/changes.md](docs/changes.md).
+
+## Appareil de test — Fairphone (Gen. 6), Android 16
+
+Testé par le responsable du fork sur un **Fairphone (Gen. 6) sous Android 16**.
+
+- **Processeur :** Qualcomm Snapdragon 7s Gen 3, GPU Adreno 810
+- **CPU :** octa-cœur (1 × 2,5 GHz et 3 × 2,4 GHz Cortex-A720, 4 × 1,8 GHz Cortex-A520)
+- **Mémoire :** 8 Go de RAM LPDDR5
+- **Stockage :** 256 Go UFS 3.1, carte microSD jusqu’à 2 To
+- **Écran :** 6,31 pouces LTPO AMOLED, 1116 × 2484 pixels, 120 Hz
+- **Batterie :** 4415 mAh
+- **Référence :** [spécifications techniques Fairphone](https://support.fairphone.com/hc/en-us/articles/38046290703122-Technical-specifications-for-The-Fairphone-Gen-6-and-Gen-6)
 
 ## Ce qui reste à tester
 
