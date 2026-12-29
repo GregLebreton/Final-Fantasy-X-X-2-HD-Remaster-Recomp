@@ -57,6 +57,19 @@ Updates install over the old version and keep your saves. **Uninstalling deletes
 
 The full list, with what has and hasn't been checked, is in [docs/changes.md](docs/changes.md).
 
+## Tested on — Fairphone (Gen. 6), Android 16
+
+Tested by the fork maintainer on a **Fairphone (Gen. 6) running Android 16**.
+
+- **SoC:** Qualcomm Snapdragon 7s Gen 3, Adreno 810 GPU
+- **CPU:** octa-core (1 × 2.5 GHz and 3 × 2.4 GHz Cortex-A720, 4 × 1.8 GHz Cortex-A520)
+- **Memory:** 8 GB LPDDR5 RAM
+- **Storage:** 256 GB UFS 3.1, microSD up to 2 TB
+- **Display:** 6.31-inch LTPO AMOLED, 1116 × 2484 pixels, 120 Hz
+- **Battery:** 4415 mAh
+- **Reference:** [Fairphone technical specifications](https://support.fairphone.com/hc/en-us/articles/38046290703122-Technical-specifications-for-The-Fairphone-Gen-6-and-Gen-6)
+
+
 ## What still needs testing
 
 Reports on these help the most:
@@ -78,8 +91,7 @@ Known problems:
 The detailed, agent-readable roadmap is [docs/roadmap.md](docs/roadmap.md). Its current priorities are:
 
 1. **Single-screen Android and display scaling**: `Fit`/`Stretch` modes are implemented.
-2. **FFX-2 story tracker**: written steps for Chapters 2 to 5 and the requirements for each Episode Complete.
-3. **Performance and heat measurements** before any optional 60 fps mode is offered.
+2. **Performance and heat measurements** before any optional 60 fps mode is offered.
 5. **Later or conditional work**: Steam downloading, RetroAchievements and New Game+.
 
 The original list of ideas remains in [docs/ideas.md](docs/ideas.md). Features are not promised until their status in the roadmap says they are ready.
