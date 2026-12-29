@@ -10,6 +10,19 @@ This is an adaptation of [RetroWave64's Final Fantasy X/X-2 HD Remaster Recomp](
 
 The current package is `com.ffxandroid.ggd` (`com.ffxandroid.ggd.ondevice` for the on-device build), version `0.4.0`.
 
+<p align="center">
+<img src="docs/images/ffx-display.png" width="49%" alt="Graphics options with Display set to Stretch">
+<img src="docs/images/ffx-saves.png" width="49%" alt="System options with Save folder, Import saves and Export saves">
+<img src="docs/images/ffx-cinematic.png" width="49%" alt="Final Fantasy X HD Remaster title artwork">
+<img src="docs/images/ffx-cinematic-2.png" width="49%" alt="FFX ending credits for sound producer and music by Nobuo Uematsu">
+<img src="docs/images/ffx-title.png" width="49%" alt="FFX title menu with New Game and Load Game options">
+<img src="docs/images/ffx-menu.png" width="49%" alt="FFX party menu with character stats and the Sphere Grid">
+<img src="docs/images/ffx-spherier.png" width="49%" alt="FFX Sphere Grid showing Auron and a character upgrade">
+<img src="docs/images/ffx-ingame.png" width="49%" alt="FFX gameplay in a cave with the map visible">
+</p>
+
+*Screenshots of the app and game: title, options, saves, Sphere Grid and gameplay.*
+
 **Single-screen Android:** the second-screen presentation is disabled by default. For a Thor dual-screen test build, pass `-PdualScreen=true` to Gradle.
 
 **You need your own copy of the game.** Neither this repository nor its published releases contain any of its files: the app builds the game on your device from your own files.
